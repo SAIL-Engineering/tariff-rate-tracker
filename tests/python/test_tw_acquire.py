@@ -172,6 +172,88 @@ def test_gate_modes(tmp_path, monkeypatch):
     assert chk.rev_id == "2026_rev_1115" and chk.extras["mode"] == "full"
 
 
+# The portal's answer to a request it will not serve (observed 2026-11-20 via a
+# Taiwan VPN exit): 403 for the browser User-Agent, then this 283-byte page for
+# the stock one. It says "this web page only supports browsers"; it is not GC453.
+BROWSER_ONLY_STUB = (
+    "\n<head>\n<!-- <meta http-equiv=refresh content=\"3; URL=Logout\"> -->\n"
+    "</head>\n<body>\n<div align=\"center\">\n\t系統無法繼續處理：\n"
+    "\t<h3>Error Message</h3>\n    <p>原因：</p>\n"
+    "         本網頁僅支援瀏覽器使用。 <br/>\n</div>\n</body>")
+
+
+class _PageResp:
+    def __init__(self, status, text):
+        self.status_code = status
+        self.text = text
+        self.content = text.encode("utf-8")
+        self.headers = {"Content-Type": "text/html"}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(f"{self.status_code} Forbidden", response=self)
+
+
+class _PageSession:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.headers = {}
+
+    def get(self, url, **kw):
+        return self.responses.pop(0)
+
+
+def test_refusal_page_after_403_is_blocked_not_layout_change(tmp_path, monkeypatch):
+    forbidden = _PageResp(403, "<title>403 Forbidden</title>")
+
+    with pytest.raises(tw.PortalBlocked, match="browsers"):
+        tw.fetch_page(_PageSession(forbidden, _PageResp(200, BROWSER_ONLY_STUB)))
+
+    # The nightly gate reports a clean skip instead of a red run.
+    monkeypatch.setattr(tw, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr(tw, "_session",
+                        lambda: _PageSession(forbidden, _PageResp(200, BROWSER_ONLY_STUB)))
+    chk = tw.check_latest({"code": "TW"}, argparse.Namespace())
+    assert chk.status == "in_progress"
+
+
+def test_refusal_page_without_403_is_blocked(monkeypatch):
+    with pytest.raises(tw.PortalBlocked):
+        tw.fetch_page(_PageSession(_PageResp(200, BROWSER_ONLY_STUB)))
+
+
+def test_full_page_without_the_label_still_stops_as_layout_change():
+    page = "<html><body>" + "Tariff Database Search System " * 200 + "</body></html>"
+    html = tw.fetch_page(_PageSession(_PageResp(200, page)))
+    with pytest.raises(SystemExit, match="layout changed"):
+        tw.last_modify_date(html)
+
+
+def test_real_page_passes():
+    page = ("<html><body>" + "x" * 3000 +
+            "<td>CCC CODE last modify date</td><td>2026-11-18</td></body></html>")
+    assert tw.last_modify_date(tw.fetch_page(_PageSession(_PageResp(200, page)))) == "2026-11-18"
+
+
+def test_stale_cached_workbook_is_not_offered_to_the_duty_build(tmp_path, monkeypatch):
+    # The nightly commits state.json for a new edition, but the workbook cache
+    # is git-ignored: a laptop can hold an older workbook under the same path.
+    monkeypatch.setattr(tw, "STATE_PATH", tmp_path / "state.json")
+    xls = tmp_path / "tw_main.xls"
+    xls.write_bytes(b"september workbook")
+    tw.save_state({"corpus_revision": "2026_rev_1110", "main_xls": str(xls),
+                   "main_xls_sha256": "f" * 64})
+    assert "tw_main_xls" not in tw._extras()
+
+    tw.save_state({"corpus_revision": "2026_rev_1110", "main_xls": str(xls),
+                   "main_xls_sha256": tw._sha256(xls)})
+    assert tw._extras()["tw_main_xls"] == str(xls)
+
+    xls.unlink()
+    assert "tw_main_xls" not in tw._extras()
+
+
 def test_rev_mapping():
     assert tw._rev_from_modify_date("2026-07-29") == ("2026_rev_729", 2026, 729)
     assert tw._rev_from_modify_date("2027-01-05") == ("2027_rev_105", 2027, 105)

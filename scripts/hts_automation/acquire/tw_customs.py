@@ -132,13 +132,36 @@ def fetch_page(session: requests.Session) -> str:
                 resp = session.get(PAGE_EN, timeout=60,
                                    headers={"User-Agent": requests.utils.default_user_agent()})
                 resp.raise_for_status()
-                return resp.text
             except requests.RequestException:
-                pass
+                raise PortalBlocked(f"GC453 unreachable: {exc}") from exc
+            _refuse_if_stub(resp.text, f"after {exc}: ")
+            return resp.text
         raise PortalBlocked(f"GC453 unreachable: {exc}") from exc
     except requests.RequestException as exc:
         raise PortalBlocked(f"GC453 unreachable: {exc}") from exc
+    _refuse_if_stub(resp.text)
     return resp.text
+
+
+# The portal answers a request it will not serve with a ~300-byte page in
+# place of GC453: the "Logout" stub, or (seen 2026-11-20 after a 403)
+# "本網頁僅支援瀏覽器使用" ("this web page only supports browsers"). The real
+# page is tens of KB, so a short page without the version label is a refusal,
+# not a layout change; a full page without the label still stops the build
+# in last_modify_date.
+_STUB_MAX_BYTES = 2048
+
+
+def _refuse_if_stub(html: str, prefix: str = "") -> None:
+    if _LAST_MODIFY_RE.search(html):
+        return
+    size = len(html.encode("utf-8"))
+    if size >= _STUB_MAX_BYTES and "僅支援瀏覽器" not in html:
+        return
+    why = ("says it only serves browsers (本網頁僅支援瀏覽器使用)"
+           if "僅支援瀏覽器" in html else "answered a short refusal page")
+    raise PortalBlocked(f"GC453 {prefix}the portal {why} ({size}B) — it is "
+                        f"refusing automated requests from this network")
 
 
 def last_modify_date(page_html: str) -> str:
@@ -468,10 +491,32 @@ def _rev_from_modify_date(iso_date: str) -> tuple[str, int, int]:
 
 
 def _extras() -> dict:
+    """The staged workbook for the duty build, only when it is the one
+    state.json records. The nightly commits state.json for each new edition
+    but the download cache is git-ignored, so a laptop can hold an older
+    workbook under the same path; building from it would publish the old
+    schedule's rates under the new revision. Without it the duty build is
+    skipped with a warning."""
     state = load_state()
     out = {}
-    if state.get("main_xls"):
-        out["tw_main_xls"] = state["main_xls"]
+    main = state.get("main_xls")
+    if not main:
+        return out
+    rev = state.get("corpus_revision", "the recorded revision")
+    path = Path(main)
+    if not path.is_file():
+        print(f"[tw_customs] WARNING: {main} is missing; the {rev} workbook "
+              f"must be staged there before duty rates can be built",
+              file=sys.stderr)
+        return out
+    want = state.get("main_xls_sha256")
+    have = _sha256(path) if want else None
+    if want and have != want:
+        print(f"[tw_customs] WARNING: {main} is not the {rev} workbook "
+              f"(sha256 {have[:12]}…, state.json records {want[:12]}…); "
+              f"duty rates will not be built from it", file=sys.stderr)
+        return out
+    out["tw_main_xls"] = main
     return out
 
 
