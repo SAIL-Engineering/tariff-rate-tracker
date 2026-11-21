@@ -3,6 +3,7 @@ sections), bilingual canonical emission, reconciliation, the logout-stub
 tripwire and the three-outcome gate."""
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 
@@ -41,6 +42,43 @@ NOTE8_ZH = """HS_NO     NOTE\r
 S01      第１類　活動物；動物產品\r
 S06      第６類　化學品\r
 """
+
+
+# The Ministry of Finance law page's header, as served on 2026-11-21 (trimmed),
+# padded to a real page's size.
+def _law_page(date="民國 115 年 01 月 28 日", name="海關進口稅則",
+              order="華總一經字第11500007801號 令"):
+    return (
+        '<html><body><table class="table table-bordered tab-edit">\n<tr>\n'
+        f'<th>法規名稱：</th>\n<td>{name}<span class="label-eng">'
+        '<a href="EngLawList.aspx?id=FL006328" title="英譯資料">英</a></span></td>\n'
+        '</tr>\n<tr>\n<th>公發布日：</th>\n<td>\n 民國 17 年 12 月 07 日\n</td>\n</tr>\n'
+        '<tr id="ctl00_cp_content_lawheader1_trAmdDate">\n'
+        '<th id="ctl00_cp_content_lawheader1_thAmdDate">修正日期：</th>\n'
+        f'\t<td>\n            {date}\n            \n        </td>\n</tr>\n'
+        '<tr id="ctl00_cp_content_lawheader1_trODWord">\n\t<th>發文字號：</th>\n'
+        f'\t<td>\n            {order}</td>\n</tr>\n</table>'
+        + "<p>第一類 活動物；動物產品</p>" * 200 + "</body></html>")
+
+
+@pytest.fixture(autouse=True)
+def _no_live_law_page(monkeypatch):
+    """The gate reads the Ministry of Finance page; no test reaches the network."""
+    monkeypatch.setattr(tw, "fetch_law_page", lambda: _law_page())
+
+
+def _overlay(tmp_path, monkeypatch, reviewed="2026-01-28",
+             windows=(("2026-10-01", "2027-03-31"),)):
+    path = tmp_path / "tw.json"
+    path.write_text(json.dumps({
+        "law_amendment_reviewed": {"amended": reviewed, "order": "華總一經字第11500007801號"},
+        "rate_amendments": [
+            {"id": f"n{i}", "regulation_id": f"台財關字第{i}號",
+             "valid_from": a, "valid_until": b,
+             "ends_early": "實施期間如遇稅則修正，機動稅率自動終止實施，改依修正後稅率課徵。"}
+            for i, (a, b) in enumerate(windows)],
+    }, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(tw, "OVERLAY_PATH", path)
 
 
 def _write(tmp_path, name, text):
@@ -252,6 +290,87 @@ def test_stale_cached_workbook_is_not_offered_to_the_duty_build(tmp_path, monkey
 
     xls.unlink()
     assert "tw_main_xls" not in tw._extras()
+
+
+def test_law_page_header_is_read():
+    assert tw.parse_law_page(_law_page()) == {
+        "name": "海關進口稅則", "amended": "2026-01-28",
+        "order": "華總一經字第11500007801號"}
+
+
+def test_law_page_without_the_header_stops_as_layout_change():
+    page = _law_page().replace("修正日期：", "最新異動：")
+    with pytest.raises(SystemExit, match="layout changed"):
+        tw.parse_law_page(page)
+
+
+def test_law_page_for_another_law_stops():
+    with pytest.raises(SystemExit, match="not 海關進口稅則"):
+        tw.parse_law_page(_law_page(name="關稅法"))
+
+
+def test_alarm_levels(tmp_path, monkeypatch):
+    _overlay(tmp_path, monkeypatch)
+    overlay = json.loads(tw.OVERLAY_PATH.read_text(encoding="utf-8"))
+    law = tw.parse_law_page(_law_page())
+    assert tw.law_amendment_alarm(law, overlay)[0] == "ok"
+
+    # Amended while the provisional rates are in force: they may have ended.
+    law = tw.parse_law_page(_law_page(date="民國 115 年 12 月 01 日",
+                                      order="華總一經字第11500099901號 令"))
+    level, msg = tw.law_amendment_alarm(law, overlay)
+    assert level == "alarm"
+    assert "2026-12-01" in msg and "台財關字第0號" in msg and "自動終止" in msg
+    assert "\n" not in msg
+
+    # Amended after every window ended: nothing to end early, but say so.
+    law = tw.parse_law_page(_law_page(date="民國 116 年 05 月 01 日"))
+    level, msg = tw.law_amendment_alarm(law, overlay)
+    assert level == "note" and "2027-05-01" in msg
+
+
+def test_alarm_fires_even_when_the_portal_is_blocked(tmp_path, monkeypatch):
+    _overlay(tmp_path, monkeypatch)
+    monkeypatch.setattr(tw, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr(tw, "_session", lambda: None)
+    monkeypatch.setattr(tw, "fetch_law_page",
+                        lambda: _law_page(date="民國 115 年 12 月 01 日"))
+
+    def blocked(session):
+        raise tw.PortalBlocked("403")
+    monkeypatch.setattr(tw, "fetch_page", blocked)
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    with pytest.raises(SystemExit, match="ALARM"):
+        tw.check_latest({"code": "TW"}, argparse.Namespace())
+    assert out.read_text(encoding="utf-8").startswith("alarm=海關進口稅則 was amended on 2026-12-01")
+
+
+def test_unreachable_law_page_is_noted_not_fatal(tmp_path, monkeypatch):
+    import requests
+    _overlay(tmp_path, monkeypatch)
+    monkeypatch.setattr(tw, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr(tw, "_session", lambda: None)
+
+    def down():
+        raise requests.ConnectionError("connect timeout")
+    monkeypatch.setattr(tw, "fetch_law_page", down)
+    monkeypatch.setattr(tw, "fetch_page", lambda s: "CCC CODE last modify date 2026-11-10")
+    chk = tw.check_latest({"code": "TW"}, argparse.Namespace())
+    assert chk.status == "available" and "not checked" in chk.detail
+
+    # A short refusal page is the same: not a layout change.
+    monkeypatch.setattr(tw, "fetch_law_page", lambda: "<html>Forbidden</html>")
+    chk = tw.check_latest({"code": "TW"}, argparse.Namespace())
+    assert chk.status == "available" and "not checked" in chk.detail
+
+
+def test_real_overlay_is_reviewed_against_the_current_amendment():
+    overlay = json.loads(tw.OVERLAY_PATH.read_text(encoding="utf-8"))
+    reviewed = overlay["law_amendment_reviewed"]
+    assert reviewed["amended"] == "2026-01-28"
+    assert reviewed["order"] == "華總一經字第11500007801號"
+    assert tw.law_amendment_alarm(tw.parse_law_page(_law_page()), overlay)[0] == "ok"
 
 
 def test_rev_mapping():

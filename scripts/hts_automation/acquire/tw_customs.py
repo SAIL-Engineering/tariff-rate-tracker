@@ -607,12 +607,126 @@ def fetch(spec: dict, args) -> AcquireResult:
     )
 
 
+# ─── Amendment alarm for the provisional (機動) rates ──────────────────
+#
+# Every provisional-rate notice in config/duty_overlays/tw.json ends early
+# if the tariff schedule (海關進口稅則) is amended while it is in force
+# (自動終止). The build checks the schedule rate only on the lines a notice
+# lists, so an amendment elsewhere, or one that leaves those lines' printed
+# rates alone, would leave the cuts served after they ended. The Ministry of
+# Finance law page states the schedule's latest amendment; the overlay
+# records the one it was reviewed against. The page is a separate host from
+# the portal, so the alarm still runs when the portal refuses us.
+
+LAW_PAGE = "https://law-out.mof.gov.tw/LawContent.aspx?id=FL006328"
+LAW_NAME = "海關進口稅則"
+OVERLAY_PATH = Path(__file__).resolve().parents[3] / "config" / "duty_overlays" / "tw.json"
+_ROC_DATE = r"民國\s*(\d{2,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日"
+
+
+def fetch_law_page() -> str:
+    proxy = os.environ.get("TW_PORTAL_PROXY")
+    resp = requests.get(LAW_PAGE, timeout=60,
+                        proxies={"http": proxy, "https": proxy} if proxy else None)
+    resp.raise_for_status()
+    return resp.text
+
+
+def parse_law_page(page_html: str) -> dict:
+    """-> {"name", "amended": ISO date, "order"} from the page header."""
+    import html as _html
+    text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", page_html)
+    text = re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", text)))
+    name = re.search(r"法規名稱：\s*(\S+)", text)
+    amended = re.search(r"修正日期：\s*" + _ROC_DATE, text)
+    order = re.search(r"發文字號：\s*(\S+)", text)
+    if not (name and amended):
+        raise SystemExit(f"ERROR: the Ministry of Finance law page ({LAW_PAGE}) "
+                         f"has no 法規名稱/修正日期 — page layout changed; the "
+                         f"provisional-rate amendment alarm cannot run.")
+    if name.group(1) != LAW_NAME:
+        raise SystemExit(f"ERROR: {LAW_PAGE} names {name.group(1)!r}, not "
+                         f"{LAW_NAME}; the provisional-rate amendment alarm "
+                         f"cannot run.")
+    y, m, d = (int(g) for g in amended.groups())
+    return {"name": LAW_NAME, "amended": f"{y + 1911:04d}-{m:02d}-{d:02d}",
+            "order": order.group(1) if order else ""}
+
+
+def law_amendment_alarm(law: dict, overlay: dict) -> tuple[str, str]:
+    """-> (level, one-line message). level: ok | note | alarm.
+
+    alarm: the schedule was amended after the amendment the overlay was
+    reviewed against, while a provisional window had not yet ended, so that
+    notice may have ended early. A promulgation date earlier than the window
+    still counts: the date the amendment takes effect can be later."""
+    reviewed = overlay["law_amendment_reviewed"]["amended"]
+    if law["amended"] <= reviewed:
+        return "ok", (f"{LAW_NAME} last amended {law['amended']} "
+                      f"({law['order']}); provisional rates reviewed against it")
+    windows = [a for a in overlay.get("rate_amendments", [])
+               if a.get("ends_early") and a.get("valid_until", "9999-12-31") >= law["amended"]]
+    head = (f"{LAW_NAME} was amended on {law['amended']} ({law['order']}), after "
+            f"the {reviewed} amendment config/duty_overlays/tw.json was reviewed against")
+    if not windows:
+        return "note", (f"{head}; no provisional (機動) window was still in "
+                        f"force, so none ended early. Set "
+                        f"law_amendment_reviewed to this amendment.")
+    named = "; ".join(f"{a['regulation_id']} ({a['valid_from']} to {a['valid_until']})"
+                      for a in windows)
+    return "alarm", (
+        f"{head}. A provisional (機動) rate ends automatically when the schedule "
+        f"is amended while it is in force (自動終止), and these notices had not "
+        f"ended: {named}. Read the amendment and when it takes effect; set each "
+        f"affected notice's valid_until to the day before, or confirm it does "
+        f"not apply; then set law_amendment_reviewed to this amendment. Taiwan "
+        f"updates are held until then. Source: {LAW_PAGE}")
+
+
+def _gh_annotate(level: str, message: str) -> None:
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::{level} title=Taiwan provisional rates::{message}")
+
+
+def check_law_amendments() -> str:
+    """Raise SystemExit("ALARM: ...") when the provisional rates may have
+    ended; otherwise return a one-line note for the gate detail. An
+    unreachable or refusing page is noted, never fatal: the alarm is a
+    second line of defense, and the portal gate must still run."""
+    overlay = json.loads(OVERLAY_PATH.read_text(encoding="utf-8"))
+    try:
+        page = fetch_law_page()
+    except requests.RequestException as exc:
+        msg = f"MOF law page unreachable ({exc}); provisional-rate alarm not checked"
+        _gh_annotate("warning", msg)
+        return msg
+    if len(page.encode("utf-8")) < _STUB_MAX_BYTES and "修正日期" not in page:
+        msg = (f"MOF law page answered a {len(page.encode('utf-8'))}B refusal "
+               f"page; provisional-rate alarm not checked")
+        _gh_annotate("warning", msg)
+        return msg
+    level, msg = law_amendment_alarm(parse_law_page(page), overlay)
+    if level == "alarm":
+        _gh_annotate("error", msg)
+        out = os.environ.get("GITHUB_OUTPUT")
+        if out:
+            with open(out, "a", encoding="utf-8") as fh:
+                fh.write(f"alarm={msg}\n")
+        raise SystemExit(f"ALARM: {msg}")
+    if level == "note":
+        _gh_annotate("warning", msg)
+    return msg
+
+
 def check_latest(spec: dict, args):
     """Three-outcome nightly gate: the GC453 last-modify date + main-xls
     sha vs state.json. Network trouble (geo-block, logout stub, timeout) is
-    a clean in_progress skip, never a red run."""
+    a clean in_progress skip, never a red run. The provisional-rate
+    amendment alarm runs first, so a blocked portal cannot silence it."""
     from check_upstream import UpstreamCheck
 
+    law_note = check_law_amendments()
+    print(f"[tw_customs] {law_note}")
     session = _session()
     try:
         page = fetch_page(session)
@@ -620,7 +734,7 @@ def check_latest(spec: dict, args):
         return UpstreamCheck(
             status="in_progress",
             detail=f"Taiwan portal unreachable from this network — "
-                   f"skipping TW gate ({exc})")
+                   f"skipping TW gate ({exc}); {law_note}")
     modify_date = last_modify_date(page)
     rev_id, year, num = _rev_from_modify_date(modify_date)
     state = load_state()
@@ -634,13 +748,13 @@ def check_latest(spec: dict, args):
             status="available", rev_id=rev,
             year=int(rev[:4]), rev_num=int(rev.split("_rev_")[1]),
             effective_date=state.get("effective_date", ""),
-            detail=f"CCC last-modify date unchanged ({modify_date})",
+            detail=f"CCC last-modify date unchanged ({modify_date}); {law_note}",
             extras={"mode": "full"})
     return UpstreamCheck(
         status="available", rev_id=rev_id, year=year, rev_num=num,
         effective_date=modify_date,
         detail=f"CCC amendment {modify_date} "
-               f"(state has {state.get('last_modify_date') or 'nothing'})",
+               f"(state has {state.get('last_modify_date') or 'nothing'}); {law_note}",
         extras={"mode": "full"})
 
 
@@ -656,6 +770,8 @@ def _cli(argv=None) -> int:
     ch.add_argument("note8_en"); ch.add_argument("note8_zh")
     ch.add_argument("out_json"); ch.add_argument("out_json_zh")
     sub.add_parser("check")
+    sub.add_parser("law", help="only the provisional-rate amendment alarm "
+                               "(Ministry of Finance law page; no portal access)")
     ns = ap.parse_args(argv)
     if ns.cmd == "convert":
         convert(Path(ns.main_xls), Path(ns.note8_en), Path(ns.note8_zh),
@@ -667,6 +783,8 @@ def _cli(argv=None) -> int:
     elif ns.cmd == "check":
         chk = check_latest({}, None)
         print(chk)
+    elif ns.cmd == "law":
+        print(check_law_amendments())
     return 0
 
 
