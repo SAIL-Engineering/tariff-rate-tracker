@@ -135,14 +135,16 @@ def test_gate_writes_github_output(tmp_path, monkeypatch):
 
 def _eu_check(monkeypatch, candidates, incomplete):
     from acquire import eu_taric
-    vendor = SimpleNamespace(
-        make_session=lambda: None,
-        DEFAULT_ROOT_ID="root",
-        discover_release_candidates=lambda *a, **k: (candidates, incomplete),
-        select_release=lambda cands, req: max(
-            cands, key=lambda c: c.release_month),
-    )
-    monkeypatch.setitem(sys.modules, "acquire.vendor.eu_taric_downloader", vendor)
+    # Patch the real module: `from .vendor import ...` resolves the package
+    # attribute, so a sys.modules stand-in is bypassed (and the test reaches
+    # the real CIRCABC) whenever another test imported the module first.
+    import acquire.vendor.eu_taric_downloader as vendor
+    monkeypatch.setattr(vendor, "make_session", lambda: None)
+    monkeypatch.setattr(vendor, "DEFAULT_ROOT_ID", "root")
+    monkeypatch.setattr(vendor, "discover_release_candidates",
+                        lambda *a, **k: (candidates, incomplete))
+    monkeypatch.setattr(vendor, "select_release",
+                        lambda cands, req: max(cands, key=lambda c: c.release_month))
     spec = {"code": "EU", "acquire": {"adapter": "eu_taric", "options": {}}}
     return eu_taric.check_latest(spec, _args())
 

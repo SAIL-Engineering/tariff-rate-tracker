@@ -303,3 +303,24 @@ def test_vet_release_passes_a_good_release(tmp_path, monkeypatch):
     nom, dec = _december(src, with_parent_row=True)
     _published(src / "eu_tariff_2026_rev_11.csv", [["2918300000", "80", "2", "Other", "1", "01-01-1972"]])
     assert _vet(tmp_path, monkeypatch, nom, dec, src) is None
+
+
+def test_a_re_uploaded_copy_is_the_same_workbook_and_the_newest_wins():
+    """CIRCABC staff re-upload corrected files beside the originals with a copy
+    suffix ("Declarable codes (1).xlsx" was the only declarable file in
+    2026-06). An exact-name match would keep reading the broken original, or
+    see no file at all, and a corrected release would never be built."""
+    from acquire.vendor import eu_taric_downloader as vendor
+
+    def node(name, modified, nid):   # the CIRCABC children payload's shape
+        return {"id": nid, "name": name, "type": "cm:content",
+                "properties": {"mimetype": "application/vnd.ms-excel", "modified": modified}}
+
+    old = node("Declarable codes.xlsx", "2026-12-01T09:33:00Z", "old")
+    new = node("Declarable codes (1).xlsx", "2026-12-04T08:00:00Z", "new")
+    tight = node("Measure conditions(1).xlsx", "2026-02-02T08:43:00Z", "mc")
+    upper = node("Nomenclature DE.XLSX", "2026-04-10T06:23:00Z", "de")
+    picked = vendor.match_required_files([old, new, tight, upper])
+    assert picked["declarable_codes"]["id"] == "new"
+    assert picked["measure_conditions"]["id"] == "mc"
+    assert picked["nomenclature_de"]["id"] == "de"

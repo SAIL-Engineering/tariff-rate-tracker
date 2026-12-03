@@ -167,6 +167,11 @@ def normalize_filename(value: str) -> str:
     value = normalize_text(value)
     # Be tolerant to minor spacing changes around the 01-99 range.
     value = re.sub(r"\s*-\s*", "-", value)
+    # A corrected file re-uploaded next to the original gets a copy suffix:
+    # "Declarable codes (1).xlsx" (2026-06, the only declarable file that
+    # month), "Measure conditions(1).xlsx" (2026-02). It is the same logical
+    # workbook; match_required_files() then prefers the newest upload.
+    value = re.sub(r"\s*\(\d+\)(?=\.[a-z0-9]+$)", "", value)
     return value
 
 
