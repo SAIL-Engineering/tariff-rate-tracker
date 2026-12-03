@@ -87,6 +87,112 @@ def _parse_eu_date(value: str | None) -> _dt.date | None:
                      f"trusted until this is understood.")
 
 
+def _iso(value: str | None) -> str:
+    d = _parse_eu_date(value)
+    return d.isoformat() if d else "open"
+
+
+def leaf_conflicts(nom_rows: list[dict], dec_rows: list[dict],
+                   as_of: _dt.date) -> list[dict]:
+    """Nomenclature lines (suffix 80) still open on ``as_of`` that have no
+    Declarable codes row in force that day, with every row each sheet holds
+    for the code -- so a failed join names the conflict instead of a count.
+
+    2026-12 (both EU and XI): 2918220000, 7002100000 and 8504901300 were
+    open in Nomenclature while their only Declarable rows were leaf rows that
+    ended 22-30 September 2026. The 2026-10 export showed why: each was
+    subdivided in September (e.g. 2918220020 / 2918220080 from 23-09-2026)
+    and its parent row turned IS_LEAF 0. The 2026-12 export had lost both the
+    children and the parents' IS_LEAF 0 rows. Never re-open the expired leaf
+    rows to pass the join."""
+    by_code: dict[str, list[dict]] = {}
+    for r in dec_rows[1:]:
+        m = _CODE_RE.match(r.get("A") or "")
+        if m:
+            by_code.setdefault(f"{m.group(1)} {m.group(2)}", []).append(r)
+    live = {k for k, rows in by_code.items()
+            if any(not ((e := _parse_eu_date(r.get("E"))) and e < as_of) for r in rows)}
+    out = []
+    for r in nom_rows[1:]:
+        m = _CODE_RE.match(r.get("A") or "")
+        if not m or m.group(2) != "80":
+            continue
+        end = _parse_eu_date(r.get("C"))
+        if end and end < as_of:
+            continue
+        key = f"{m.group(1)} {m.group(2)}"
+        if key in live:
+            continue
+        out.append({"code": m.group(1), "suffix": m.group(2),
+                    "nomenclature": {"start": _iso(r.get("B")), "end": _iso(r.get("C"))},
+                    "declarable": [{"start": _iso(d.get("B")),
+                                    "declarable_from": _iso(d.get("C")),
+                                    "is_leaf": (d.get("D") or "").strip(),
+                                    "end": _iso(d.get("E"))}
+                                   for d in by_code.get(key, [])]})
+    return out
+
+
+def describe_leaf_conflict(c: dict) -> str:
+    rows = "; ".join(f"IS_LEAF {d['is_leaf']}, declarable {d['declarable_from']} to {d['end']}"
+                     for d in c["declarable"]) or "no row at all"
+    return (f"{c['code']} {c['suffix']}: Nomenclature valid {c['nomenclature']['start']} "
+            f"to {c['nomenclature']['end']}; Declarable codes: {rows}")
+
+
+def release_regression(nom_rows: list[dict], previous_csv: Path | None) -> dict | None:
+    """A release older than the one already published.
+
+    TARIC drops lines between good releases (15 open 2026-08 lines are not in
+    2026-09), so a missing line proves nothing on its own. What a good release
+    never does is go back in time: its newest nomenclature line cannot start
+    before the newest line of the release published before it. The 2026-12
+    export's newest line started in August 2026 while 2026_rev_11 (the
+    November release) already carried 33 lines starting from September --
+    the subdivisions the dated TARIC shows in force today (2918 22 00 20,
+    checked 2026-12-03). Returns None when the release is not older."""
+    if previous_csv is None or not previous_csv.is_file():
+        return None
+    prev = list(csv.DictReader(previous_csv.open(encoding="utf-8")))
+    prev_dates = [(r, _parse_eu_date(r.get("START_DATE"))) for r in prev]
+    prev_dates = [(r, d) for r, d in prev_dates if d]
+    if not prev_dates:
+        return None
+    prev_newest = max(d for _, d in prev_dates)
+    new_dates = [d for r in nom_rows[1:] if _CODE_RE.match(r.get("A") or "")
+                 and (d := _parse_eu_date(r.get("B")))]
+    new_newest = max(new_dates) if new_dates else None
+    if new_newest is None or new_newest >= prev_newest:
+        return None
+    lost = sorted((f"{r['GOODS_CODE']} {r['SUFFIX']}", d.isoformat())
+                  for r, d in prev_dates if d > new_newest)
+    return {"newest_start": new_newest.isoformat(), "previous": previous_csv.name,
+            "previous_newest_start": prev_newest.isoformat(), "lost": lost}
+
+
+def describe_regression(reg: dict) -> str:
+    sample = ", ".join(f"{c} (from {d})" for c, d in reg["lost"][:12])
+    more = f" and {len(reg['lost']) - 12} more" if len(reg["lost"]) > 12 else ""
+    return (f"the export's newest nomenclature line starts {reg['newest_start']}, before "
+            f"{reg['previous']}'s newest ({reg['previous_newest_start']}): it lacks "
+            f"{len(reg['lost'])} lines the published release carries: {sample}{more}")
+
+
+def previous_canonical_csv(dest_template: str, year: int, number: int) -> Path | None:
+    """The newest committed canonical CSV older than (year, number)."""
+    target = Path(dest_template.format(year=year, number=number))
+    stem_prefix = target.name.split(f"_{year}_rev_")[0]
+    best = None
+    for p in target.parent.glob(f"{stem_prefix}_*_rev_*.csv"):
+        m = re.fullmatch(rf"{re.escape(stem_prefix)}_(\d{{4}})_rev_(\d+)", p.stem)
+        if not m:
+            continue                       # language variants (.de.csv) excluded
+        key = (int(m.group(1)), int(m.group(2)))
+        if key < (year, number) and (best is None or key > best[0]):
+            best = (key, p)
+    return best[1] if best else None
+
+
 def convert(nomenclature: Path, declarable: Path, out_csv: Path,
             check_lang: Path | None = None, lang: str = "en",
             as_of: _dt.date | None = None) -> dict:
@@ -171,9 +277,15 @@ def convert(nomenclature: Path, declarable: Path, out_csv: Path,
         raise SystemExit(f"ERROR: {len(dupes)} duplicate active suffix-80 "
                          f"codes, first 10: {sorted(dupes)[:10]}")
     if stats["unjoined"]:
+        lines = "\n  ".join(describe_leaf_conflict(c) for c in leaf_conflicts(nom, dec, as_of))
         raise SystemExit(f"ERROR: {stats['unjoined']} nomenclature lines have "
-                         f"no entry in {declarable.name} — the official leaf "
-                         f"flag would be incomplete")
+                         f"no entry in {declarable.name} in force on {as_of} — the "
+                         f"official leaf flag would be incomplete. Each line, with "
+                         f"both sheets' validity dates:\n  {lines}\n"
+                         f"Do not re-open expired leaf rows to pass this join: check "
+                         f"the code's declarability in the dated TARIC "
+                         f"(https://ec.europa.eu/taxation_customs/dds2/taric/) and wait "
+                         f"for a corrected export.")
 
     if check_lang and check_lang.exists():
         # Same end-date rule as the main loop, or the canary cries every month
@@ -290,6 +402,14 @@ def fetch(spec: dict, args) -> AcquireResult:
 
     dest = Path(dest_template.format(year=year, number=month))
     d = _dt.date.fromisoformat(effective)
+    # A release older than the one already published must never replace it
+    # (2026-12: the export had lost every line that started after August).
+    previous = previous_canonical_csv(dest_template, year, month)
+    reg = release_regression(_read_rows(nom), previous) if previous else None
+    if reg:
+        raise SystemExit(f"ERROR: release {release} is older than the published "
+                         f"release: {describe_regression(reg)}. Holding at the "
+                         f"published revision until CIRCABC republishes {release}.")
     convert(nom, dec, dest, check_lang=files.get("nomenclature_fr"), as_of=d)
     # Language-variant canonical CSVs (same structure, native descriptions):
     # they feed the per-language corpus + Explorer datasets. Missing language
@@ -382,4 +502,62 @@ def check_latest(spec: dict, args):
         status="available",
         rev_id=f"{year}_rev_{month}", year=year, rev_num=month,
         effective_date=f"{release}-01",
-        detail=f"CIRCABC release {release}")
+        detail=f"CIRCABC release {release}",
+        # the two workbooks vet_release() reads, so it needs no second BFS
+        extras={"eu_release": release,
+                "eu_nodes": {k: v for k, v in (getattr(candidate, "files", None) or {}).items()
+                             if k in ("nomenclature_en", "declarable_codes")}})
+
+
+def vet_release(spec: dict, args, check, registered) -> str | None:
+    """Gate hook, run only when upstream is newer than the published revision:
+    can this release be built at all? Downloads just Nomenclature EN and
+    Declarable codes (about 2 MB, always fresh, so a republished file is seen)
+    and returns a one-line reason to HOLD, or None to proceed.
+
+    Holds (nothing is built, the published revision keeps serving) when
+      * the release is older than the published one (release_regression), or
+      * an open nomenclature line has no Declarable codes row in force
+        (leaf_conflicts) -- the join convert() refuses.
+    Every line involved is printed with both sheets' dates for the log."""
+    from .vendor import eu_taric_downloader as vendor
+
+    extras = (check.extras or {})
+    nodes = extras.get("eu_nodes") or {}
+    release = extras.get("eu_release") or ""
+    if not {"nomenclature_en", "declarable_codes"} <= set(nodes):
+        return None                          # fetch() fails loudly on a missing workbook
+    session = vendor.make_session()
+    work = Path("data/eu_tariff_source/.circabc_download/vet") / release
+    paths = {}
+    for key, node in nodes.items():
+        dest = work / f"{key}{Path(str(node.get('name') or '')).suffix or '.xlsx'}"
+        vendor.download_file(session, node, dest, timeout=180, force=True)
+        paths[key] = dest
+    nom_rows = _read_rows(paths["nomenclature_en"])
+    dec_rows = _read_rows(paths["declarable_codes"])
+    as_of = _dt.date.fromisoformat(check.effective_date)
+    dest_template = ((spec.get("acquire") or {}).get("options") or {}).get(
+        "dest", "data/eu_tariff_source/eu_tariff_{year}_rev_{number}.csv")
+    previous = (Path(dest_template.format(year=registered[0], number=registered[1]))
+                if registered else None)
+    reg = release_regression(nom_rows, previous)
+    conflicts = leaf_conflicts(nom_rows, dec_rows, as_of)
+    if not reg and not conflicts:
+        return None
+    reasons = []
+    if reg:
+        reasons.append(f"older than the published release ({len(reg['lost'])} lines lost)")
+        print(f"[vet:{spec['code']}] release {release}: {describe_regression(reg)}")
+        for code, start in reg["lost"]:
+            print(f"  lost: {code} (published from {start})")
+    if conflicts:
+        reasons.append(f"{len(conflicts)} nomenclature lines with no Declarable codes row in force "
+                       f"({', '.join(c['code'] for c in conflicts[:5])})")
+        print(f"[vet:{spec['code']}] release {release}: open nomenclature lines with no "
+              f"Declarable codes row in force on {as_of}:")
+        for c in conflicts:
+            print(f"  {describe_leaf_conflict(c)}")
+    return (f"CIRCABC release {release} is held: " + "; ".join(reasons)
+            + f". {registered[0]}_rev_{registered[1]} stays published; the release is "
+              f"rebuilt automatically once CIRCABC republishes corrected files.")

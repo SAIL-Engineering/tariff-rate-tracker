@@ -216,3 +216,50 @@ def test_append_registry_still_writes_own_schema(tmp_path):
     assert rows[0]["revision"] == "2026_rev_2"
     refresh.append_registry(spec, ctx)          # merge, not duplicate
     assert len(list(csv.DictReader(open(reg)))) == 1
+
+
+# ─── adapter vetting: hold a complete but unusable release ───────────
+
+class _VettingAdapter(_Adapter):
+    def __init__(self, check, reason):
+        super().__init__(check)
+        self.reason = reason
+        self.calls = 0
+
+    def vet_release(self, spec, args, check, registered):
+        self.calls += 1
+        assert registered == (2026, 2)
+        return self.reason
+
+
+def _newer():
+    return UpstreamCheck(status="available", rev_id="2026_rev_3", year=2026, rev_num=3,
+                         effective_date="2026-03-01")
+
+
+def test_gate_holds_a_release_the_adapter_vets_as_unusable(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda c: (2026, 2))
+    adapter = _VettingAdapter(_newer(), "CIRCABC release 2026-03 is held: older than the published release")
+    with pytest.raises(SystemExit) as exc:
+        refresh.gate_if_new(_spec(tmp_path, "EU"), adapter, _args())
+    assert exc.value.code == 0
+    assert "::warning title=HTS EU release held::CIRCABC release 2026-03 is held" in capsys.readouterr().out
+    written = out.read_text()
+    assert "gate=held" in written and "REV_ID=2026_rev_3" in written
+
+
+def test_gate_proceeds_when_the_release_passes_vetting(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda c: (2026, 2))
+    adapter = _VettingAdapter(_newer(), None)
+    refresh.gate_if_new(_spec(tmp_path, "EU"), adapter, _args())
+    assert adapter.calls == 1 and "NEW revision 2026_rev_3" in capsys.readouterr().out
+
+
+def test_gate_does_not_vet_when_up_to_date(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda c: (2026, 3))
+    adapter = _VettingAdapter(_newer(), "would hold")
+    with pytest.raises(SystemExit):
+        refresh.gate_if_new(_spec(tmp_path, "EU"), adapter, _args())
+    assert adapter.calls == 0

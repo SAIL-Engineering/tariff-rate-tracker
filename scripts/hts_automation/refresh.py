@@ -681,6 +681,18 @@ def gate_if_new(spec: dict, adapter, args) -> None:
         gh_output(gate="proceed", reason="first revision", **outputs)
         return
     if upstream > registered:
+        # An adapter may vet the newer release before anything is built: a
+        # complete but unusable upstream release (EU 2026-12: older than the
+        # published one, leaf join impossible) is HELD -- a warning and exit
+        # 0, the published revision keeps serving -- instead of failing red
+        # every night until the publisher corrects it.
+        vet = getattr(adapter, "vet_release", None)
+        reason = vet(spec, args, check, registered) if vet else None
+        if reason:
+            print(f"::warning title=HTS {spec['code']} release held::{reason}")
+            log(f"gate: {reason}")
+            gh_output(gate="held", reason=reason, **outputs)
+            sys.exit(0)
         resume = (" (already acquired locally — resuming an interrupted "
                   "rollout)" if registry_has(spec, check.rev_id) else "")
         log(f"gate: NEW revision {check.rev_id} upstream "

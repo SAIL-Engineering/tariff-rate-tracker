@@ -41,6 +41,13 @@ Completeness guarantees (the reason this pipeline exists):
 * **Cross-revision diff** (`diff_revisions.py`, the `verify` step): added /
   removed / leaf→internal / redescribed vs the previous revision, gated by
   per-jurisdiction percentages — a bad parse never reaches Pinecone.
+* **Release vetting** (EU/XI, the gate's `vet_release` hook): a newer CIRCABC
+  release is checked before anything is built. One older than the published
+  release (its newest nomenclature line starts before the published one's), or
+  with an open line that has no Declarable codes row in force, is HELD: a
+  `::warning`, `gate=held`, exit 0, the published revision keeps serving, and
+  every line involved is logged with both sheets' dates. The 2026-12 export
+  was such a release (it had lost the 33 lines that started from September).
 * **Golden queries** per jurisdiction (`config/jurisdictions/*_golden_queries.json`)
   at publish and smoke time.
 * **Byte-identical regression**: `tests/python/` (pytest, offline) locks the
