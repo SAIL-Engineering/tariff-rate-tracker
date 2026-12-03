@@ -237,10 +237,17 @@ def _newer():
                          effective_date="2026-03-01")
 
 
+def _on(monkeypatch, y, m, d):
+    import datetime as _dt
+    monkeypatch.setattr(refresh, "_today", lambda: _dt.date(y, m, d))
+
+
 def test_gate_holds_a_release_the_adapter_vets_as_unusable(tmp_path, monkeypatch, capsys):
     out = tmp_path / "gh_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
     monkeypatch.setattr(check_upstream, "supabase_latest", lambda c: (2026, 2))
+    _on(monkeypatch, 2026, 3, 4)                  # 3 days into the held release's month
     adapter = _VettingAdapter(_newer(), "CIRCABC release 2026-03 is held: older than the published release")
     with pytest.raises(SystemExit) as exc:
         refresh.gate_if_new(_spec(tmp_path, "EU"), adapter, _args())
@@ -248,6 +255,34 @@ def test_gate_holds_a_release_the_adapter_vets_as_unusable(tmp_path, monkeypatch
     assert "::warning title=HTS EU release held::CIRCABC release 2026-03 is held" in capsys.readouterr().out
     written = out.read_text()
     assert "gate=held" in written and "REV_ID=2026_rev_3" in written
+    assert "held_overdue" not in written
+    assert "Held 3 days; the leg turns red after 7." in (tmp_path / "summary.md").read_text()
+
+
+def test_a_hold_past_its_grace_period_turns_the_leg_red(tmp_path, monkeypatch, capsys):
+    """Issues are disabled on this repo: a green run with a warning alerts no
+    one, so a stale release must not hide behind it for weeks."""
+    out = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda c: (2026, 2))
+    _on(monkeypatch, 2026, 3, 9)                  # 8 days held, limit 7
+    adapter = _VettingAdapter(_newer(), "CIRCABC release 2026-03 is held: older than the published release.")
+    with pytest.raises(SystemExit) as exc:
+        refresh.gate_if_new(_spec(tmp_path, "EU"), adapter, _args())
+    assert exc.value.code not in (0, None)
+    assert "Held 8 days since 2026-03-01 (alarm after 7)" in str(exc.value.code)
+    assert "::error title=HTS EU release held 8 days::" in capsys.readouterr().out
+    assert "held_overdue=CIRCABC release 2026-03 is held" in out.read_text()
+
+
+def test_the_grace_period_is_set_per_jurisdiction(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda c: (2026, 2))
+    _on(monkeypatch, 2026, 3, 9)
+    spec = _spec(tmp_path, "EU")
+    spec["hold_alarm_days"] = 14
+    with pytest.raises(SystemExit) as exc:
+        refresh.gate_if_new(spec, _VettingAdapter(_newer(), "held"), _args())
+    assert exc.value.code == 0
 
 
 def test_gate_proceeds_when_the_release_passes_vetting(tmp_path, monkeypatch, capsys):

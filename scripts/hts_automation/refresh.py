@@ -607,6 +607,32 @@ def execute_steps(spec: dict, ctx: RunCtx, args, scheduled: list[str]) -> None:
 
 # ─── Nightly gate ────────────────────────────────────────────────────
 
+HOLD_ALARM_DAYS = 7     # a held upstream release stays green this long (spec: hold_alarm_days)
+
+
+def _today():
+    import datetime as _dt
+    return _dt.date.today()
+
+
+def _held_days(check) -> int | None:
+    """Days since the held release's own date (EU: the first day of its
+    release month), or None when the adapter reports no usable date."""
+    import datetime as _dt
+    try:
+        return (_today() - _dt.date.fromisoformat(str(check.effective_date)[:10])).days
+    except ValueError:
+        return None
+
+
+def step_summary(markdown: str) -> None:
+    """Append to the Actions job summary when running under Actions."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(markdown + "\n")
+
+
 def gh_output(**kv) -> None:
     """Append key=value lines to $GITHUB_OUTPUT when running under Actions."""
     path = os.environ.get("GITHUB_OUTPUT")
@@ -689,8 +715,22 @@ def gate_if_new(spec: dict, adapter, args) -> None:
         vet = getattr(adapter, "vet_release", None)
         reason = vet(spec, args, check, registered) if vet else None
         if reason:
-            print(f"::warning title=HTS {spec['code']} release held::{reason}")
+            # Green only for a grace period: a hold that outlives it turns the
+            # leg red every night, or stale data would sit behind a green run
+            # (issues are disabled on this repo, so a warning alerts no one).
+            days = _held_days(check)
+            limit = int(spec.get("hold_alarm_days", HOLD_ALARM_DAYS))
+            step_summary(f"### {spec['code']}: release held\n\n{reason}\n\n"
+                         f"Held {days if days is not None else '?'} days; "
+                         f"the leg turns red after {limit}.\n")
             log(f"gate: {reason}")
+            if days is not None and days > limit:
+                msg = (f"{reason} Held {days} days since {check.effective_date} "
+                       f"(alarm after {limit}).")
+                print(f"::error title=HTS {spec['code']} release held {days} days::{msg}")
+                gh_output(gate="held", reason=reason, held_overdue=msg, **outputs)
+                sys.exit(f"ERROR: {msg}")
+            print(f"::warning title=HTS {spec['code']} release held::{reason}")
             gh_output(gate="held", reason=reason, **outputs)
             sys.exit(0)
         resume = (" (already acquired locally — resuming an interrupted "

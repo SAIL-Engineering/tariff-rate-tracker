@@ -203,15 +203,23 @@ jobs:
           # provisional rate is in force). Passed through env, never expression
           # interpolation into the script: the text quotes a page we do not control.
           ROLLOUT_ALARM: ${{ steps.rollout.outputs.alarm }}
+          # Set when the gate has held an unusable upstream release past its
+          # grace period (EU/XI: a stale CIRCABC export). Same env rule.
+          ROLLOUT_HELD: ${{ steps.rollout.outputs.held_overdue }}
         with:
           script: |
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const alarm = process.env.ROLLOUT_ALARM;
+            const held = process.env.ROLLOUT_HELD;
             const title = alarm
               ? `Provisional-rate alarm — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
+              : held
+              ? `Upstream release held too long — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
               : `HTS Revision Update failed — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`;
             const body = alarm
               ? `Run: ${runUrl}\n\n${alarm}\n\nCheck again locally with:\n\n    python3 scripts/hts_automation/acquire/tw_customs.py law`
+              : held
+              ? `Run: ${runUrl}\n\n${held}\n\nThe published revision is still serving, so ${{ matrix.jurisdiction }} rates are as old as that revision. The leg goes green by itself once the publisher posts a usable release.`
               : `Run: ${runUrl}\n\nThe automated ${{ matrix.jurisdiction }} HTS revision rollout failed. Env vars were rolled back if a snapshot existed (US); the Pinecone namespace + Supabase row may need manual inspection. Resume locally with:\n\n    python3 scripts/hts_automation/refresh.py -j ${{ matrix.jurisdiction }} --from-step <step>`;
             try {
               await github.rest.issues.create({

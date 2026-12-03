@@ -48,6 +48,10 @@ Completeness guarantees (the reason this pipeline exists):
   `::warning`, `gate=held`, exit 0, the published revision keeps serving, and
   every line involved is logged with both sheets' dates. The 2026-12 export
   was such a release (it had lost the 33 lines that started from September).
+  The hold is green only for `hold_alarm_days` (default 7, per spec) counted
+  from the release's own date; after that the leg fails red every night with
+  the same reason ("Upstream release held too long"), because issues are
+  disabled here and a warning on a green run alerts no one.
 * **Golden queries** per jurisdiction (`config/jurisdictions/*_golden_queries.json`)
   at publish and smoke time.
 * **Byte-identical regression**: `tests/python/` (pytest, offline) locks the
