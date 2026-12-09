@@ -178,10 +178,48 @@ def list_namespaces(host: str) -> dict[str, int]:
     }
 
 
+# Pinecone stores every field but _id as metadata, chunk_text included, and
+# refuses a record whose metadata exceeds this many bytes.
+METADATA_LIMIT_BYTES = 40960
+
+
+def metadata_bytes(record: dict) -> int:
+    return len(json.dumps({k: v for k, v in record.items() if k != "_id"},
+                          ensure_ascii=False).encode("utf-8"))
+
+
+def fit_metadata(records: list[dict]) -> list[str]:
+    """Send an over-limit record without display_text, which repeats
+    chunk_text behind a citation prefix; every SAIL reader falls back to
+    chunk_text when display_text is absent, so no text is lost. US 2026_rev_24
+    was the first notes build to keep long notes whole: Additional U.S. Note 6
+    to subchapter XX of chapter 98 (the Haiti HOPE note, 27k characters) came
+    to 54,614 bytes and the upsert was refused. A record still over the limit
+    stops the run by name -- never cut."""
+    trimmed = []
+    for r in records:
+        size = metadata_bytes(r)
+        if size <= METADATA_LIMIT_BYTES:
+            continue
+        if "display_text" in r and "chunk_text" in r:
+            r.pop("display_text")
+            after = metadata_bytes(r)
+            trimmed.append(f"{r['_id']} ({size:,} -> {after:,} bytes)")
+            size = after
+        if size > METADATA_LIMIT_BYTES:
+            sys.exit(f"ERROR: record {r['_id']} carries {size:,} bytes of metadata, over "
+                     f"Pinecone's {METADATA_LIMIT_BYTES:,}-byte limit even without "
+                     f"display_text")
+    return trimmed
+
+
 def upsert_jsonl(host: str, namespace: str, jsonl_path: Path) -> int:
     records = [json.loads(line) for line in jsonl_path.open(encoding="utf-8") if line.strip()]
     if not records:
         sys.exit(f"ERROR: no records in {jsonl_path}")
+    for note in fit_metadata(records):
+        print(f"  [fit] sent without display_text (over the metadata limit): {note}",
+              flush=True)
 
     missing = [r for r in records if not r.get("_id")]
     if missing:
@@ -344,18 +382,43 @@ def cmd_upsert(args) -> None:
                 )
 
     existing = list_namespaces(host).get(args.namespace, 0)
+    resuming = False
     if existing and not args.force:
-        sys.exit(
-            f"ERROR: namespace {args.namespace} already holds {existing:,} records. "
-            f"Re-running would merge two corpora into one namespace. Pass --force to "
-            f"overwrite by id, or delete the namespace first."
-        )
+        # A namespace is named for one revision and its record ids are fixed by
+        # that revision, so a run interrupted part-way through it is RESUMED,
+        # never merged into: holding exactly the manifest's count means the
+        # upload finished (nothing is re-sent); holding fewer means re-send the
+        # file by id and require the exact count afterwards (a stale id from an
+        # older build would push it over). US 2026_rev_24 stuck here every
+        # night from 2026-12-08: its corpus was complete, a notes family had
+        # failed, and every rerun refused the corpus namespace it had filled.
+        if expected is not None and existing == expected:
+            print(f"[upsert] {args.namespace} already holds all {expected:,} records "
+                  f"of this manifest — an interrupted run finished this upload; "
+                  f"nothing re-sent")
+            return
+        if expected is None or existing > expected:
+            sys.exit(
+                f"ERROR: namespace {args.namespace} already holds {existing:,} records"
+                f"{'' if expected is None else f', more than the manifest’s {expected:,}'}. "
+                f"Re-running would merge two corpora into one namespace. Pass --force to "
+                f"overwrite by id, or delete the namespace first."
+            )
+        resuming = True
+        print(f"[upsert] {args.namespace} holds {existing:,}/{expected:,} records from an "
+              f"interrupted run — re-sending the file by id to complete it")
 
     print(f"[upsert] {path} -> {args.namespace}")
     sent = upsert_jsonl(host, args.namespace, path)
     if expected is not None and sent != expected:
         sys.exit(f"ERROR: sent {sent:,} records but manifest declares {expected:,}")
     wait_for_count(host, args.namespace, sent)
+    if resuming:
+        final = list_namespaces(host).get(args.namespace, 0)
+        if final != sent:
+            sys.exit(f"ERROR: {args.namespace} holds {final:,} records after resuming, "
+                     f"not the {sent:,} this file declares — it held records from "
+                     f"another build; delete the namespace and publish again")
     print(f"[upsert] done: {sent:,} records live in {args.namespace}")
 
 
