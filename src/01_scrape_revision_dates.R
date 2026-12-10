@@ -476,7 +476,7 @@ if (sys.nframe() == 0) {
   missing_csv <- character()
 
   # Check for JSON files not in CSV
-  json_files <- list.files(archive_dir, pattern = 'hts_\\d{4}_.*\\.json$')
+  json_files <- archive_json_files(archive_dir)
   for (f in json_files) {
     m <- str_match(f, 'hts_(\\d{4})_(.*)\\.json$')
     if (is.na(m[1, 1])) next

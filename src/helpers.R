@@ -1486,6 +1486,20 @@ load_revision_dates <- function(csv_path = here('config', 'revision_dates.csv'),
 }
 
 
+#' List the HTS JSON exports in an archive directory
+#'
+#' Only the exports themselves (hts_2026_rev_24.json, hts_2026_basic.json):
+#' the retrieval record written beside each download (hts_2026_rev_24.json
+#' .source.json) and any other dotted name are not revisions.
+#'
+#' @param archive_dir Path to HTS JSON archive directory
+#' @param year Year (default: any four digits)
+#' @return Character vector of file names
+archive_json_files <- function(archive_dir = here('data', 'hts_archives'), year = '\\d{4}') {
+  list.files(archive_dir, pattern = paste0('^hts_', year, '_[^.]+\\.json$'))
+}
+
+
 #' List available HTS JSON archives
 #'
 #' Scans the archive directory and returns revision identifiers.
@@ -1494,7 +1508,7 @@ load_revision_dates <- function(csv_path = here('config', 'revision_dates.csv'),
 #' @param year Year prefix (default: 2025)
 #' @return Character vector of revision identifiers
 list_available_revisions <- function(archive_dir = here('data', 'hts_archives'), year = 2025) {
-  files <- list.files(archive_dir, pattern = paste0('hts_', year, '.*\\.json$'))
+  files <- archive_json_files(archive_dir, year)
 
   # Extract revision from filename: hts_2025_rev_32.json -> rev_32, hts_2025_basic.json -> basic
   revisions <- str_match(files, paste0('hts_', year, '_(.+)\\.json'))[, 2]
