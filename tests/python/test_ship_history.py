@@ -6,6 +6,10 @@ history does not hold, whatever happened to the append. A Basic edition is revis
 
 The SAIL GTX clone is a local stand-in, its append script a stub with SAIL's contract; nothing touches the network.
 """
+import hashlib
+import importlib.util
+import inspect
+import io
 import json
 import subprocess
 import sys
@@ -477,3 +481,41 @@ def test_each_ship_alarm_is_raised_through_record_incomplete_even_when_the_ship_
         refresh.do_ship(spec, ctx, SimpleNamespace(dry_run=True, rates_only=False))
     assert set(ctx["incomplete"]) == {"hts_history", "hts_history_prune"}
     assert not Path(files[1]).exists()
+
+
+# ─── the retrieval record: what the tracker writes, as SAIL GTX checks it ────────────
+
+def sail_rules():
+    """SAIL GTX's check_source, copied into fixtures/sail_check_source.py with the hash both repositories pin."""
+    spec = importlib.util.spec_from_file_location("sail_check_source", Path(__file__).parent / "fixtures/sail_check_source.py")
+    rules = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rules)
+    return rules
+
+
+class _Response(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def test_the_retrieval_record_the_tracker_writes_passes_sail_gtxs_check(tmp_path, monkeypatch):
+    rules = sail_rules()
+    text = inspect.getsource(rules.check_source) + "OFFICIAL_HOSTS = " + repr(rules.OFFICIAL_HOSTS) + "\n"
+    assert hashlib.sha256(text.encode()).hexdigest() == rules.SAIL_CHECK_SOURCE_SHA256, \
+        "fixtures/sail_check_source.py is not the copy both repositories pin"
+    import usitc_native as u
+    body = b'[{"htsno": "0101", "indent": "0", "description": "invented"}]'
+    monkeypatch.setattr(u.urllib.request, "urlopen", lambda url, timeout=300: _Response(body))
+    # The archive file, and the live export of the current release the download falls back to before USITC posts it.
+    for url in (u.build_download_url("2026_rev_99", "json", overrides={}), u.CURRENT_EXPORT_URL):
+        dest = tmp_path / "hts_2026_rev_99.json"
+        assert u.download_hts_file(url, dest, "json", min_size_mb=0)
+        record = json.loads(u.source_record_path(dest).read_text(encoding="utf-8"))
+        rules.check_source("2026_rev_99", dest.read_bytes(), record)
+    # A record that does not name these bytes is what SAIL GTX refuses.
+    for drift in ({"sha256": None}, {"bytes": str(len(body))}, {"retrieved_at": "2026-12-21 05:00"}, {"url": "http://www.usitc.gov/x"}):
+        with pytest.raises(rules.HistoryError):
+            rules.check_source("2026_rev_99", body, {**record, **drift})
