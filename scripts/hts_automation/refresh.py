@@ -407,16 +407,60 @@ def do_notes(spec: dict, ctx: RunCtx, args) -> None:
         cmd += ["--no-notes-chapter", str(chapter)]
     run(cmd, REGISTRY["notes"].exit_code)
 
-    # Chapter 99's U.S. notes for SAIL GTX (the forced labor relief of note 52 and every other chapter 99 note), one
-    # file per revision. The previous revision's file, when this checkout keeps it, gates a parse that lost notes.
     if notes.get("chapter99"):
-        cmd = [sys.executable, str(HERE / "ch99_notes_step.py"),
-               "--revision", ctx["revision"], "--out", ctx["ch99_notes_json"]]
-        previous = sorted(Path(ctx["notes_dir"]).parent.glob(f"*/{ctx['jur_lower']}_*.ch99_notes.json"))
-        previous = [p for p in previous if p.name != Path(ctx["ch99_notes_json"]).name]
-        if previous:
-            cmd += ["--previous", str(previous[-1])]
-        run(cmd, REGISTRY["notes"].exit_code)
+        build_chapter99_notes(ctx)
+
+
+CH99_NOTES_STEP = HERE / "ch99_notes_step.py"
+
+
+def build_chapter99_notes(ctx: RunCtx) -> bool:
+    """The notes step's Chapter 99 part, isolated from the rest of the rollout; True when the file was built.
+
+    Chapter 99's U.S. notes (note 52's forced labor relief for USMCA goods, and every other chapter 99 note) go to
+    SAIL GTX's post-entry audit, one file per revision, and never to Pinecone. They are built in their own process,
+    and a failure there is alarmed, never fatal: no file is left for this revision, record_incomplete raises the
+    workflow's failure alarm, and the notes publish and the ship of the revision's other files go on. The ship step
+    skips the absent file, and SAIL GTX says the revision's chapter 99 notes are not loaded until it ships."""
+    out = ctx.artifact("ch99_notes_json")
+    cmd = [sys.executable, str(CH99_NOTES_STEP), "--revision", ctx["revision"], "--out", str(out),
+           "--notes-root", str(Path(ctx["notes_dir"]).parent)]
+    print("  $ " + " ".join(cmd), flush=True)
+    try:
+        proc = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, errors="replace")
+        sys.stderr.write(proc.stderr or "")
+        said = [line.strip() for line in (proc.stderr or "").splitlines() if line.strip()]
+        problem = None if proc.returncode == 0 else (said[-1] if said else f"exit {proc.returncode}")
+        if problem is None and not out.is_file():
+            problem = f"it exited 0 without writing {out.name}"
+    except Exception as exc:  # noqa: BLE001 - the isolation boundary: nothing here may stop the rollout
+        problem = f"{type(exc).__name__}: {exc}"
+    if problem is None:
+        return True
+    out.unlink(missing_ok=True)  # a file an earlier run left must not ship as this run's
+    record_incomplete(ctx, "ch99_notes_json", (
+        f"{ctx['jur']} {ctx['revision']}: the Chapter 99 U.S. notes were not built ({problem}). The rollout goes on "
+        f"without {out.name}, so SAIL GTX's post-entry audit reports these notes as not loaded until it ships. "
+        f"{resume_hint(ctx, 'notes')}"))
+    return False
+
+
+def resume_hint(ctx: RunCtx, producer: str) -> str:
+    rerun = f"python3 scripts/hts_automation/refresh.py -j {ctx['jur']} --revision {ctx['revision']} --skip-scrape"
+    return (f"Once the cause is fixed, build it with `{rerun} --until {producer}` and ship it with "
+            f"`{rerun} --only ship` (files already in SAIL GTX are left as they are).")
+
+
+def record_incomplete(ctx: RunCtx, key: str, message: str) -> None:
+    """A part of the revision that will not ship this run. The rollout goes on; the `incomplete` output raises the
+    workflow's failure alarm (its issue, and the leg turns red once everything else has shipped)."""
+    gaps = ctx.setdefault("incomplete", {})
+    if key in gaps:
+        return
+    gaps[key] = " ".join(message.split())[:800]
+    print(f"::error title=HTS {ctx['jur']} {ctx['revision']} incomplete::{gaps[key]}", flush=True)
+    step_summary(f"### {ctx['jur']} {ctx['revision']}: incomplete\n\n{gaps[key]}\n")
+    gh_output(incomplete=" | ".join(gaps.values()))
 
 
 def do_publish(spec: dict, ctx: RunCtx, args) -> None:
@@ -563,6 +607,14 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
         if not src_path:
             sys.exit(f"ERROR: ship.also references unknown/empty artifact key "
                      f"{extra.get('from')!r} — check the jurisdiction spec")
+        if extra.get("optional") and not Path(src_path).exists():
+            # An optional part whose build failed in isolation (the notes step's Chapter 99 part): the revision
+            # ships without it, and the alarm says so.
+            print(f"  {extra['from']} ({src_path}) was not built: shipping the revision without it", flush=True)
+            record_incomplete(ctx, extra["from"], (
+                f"{ctx['jur']} {ctx['revision']}: {Path(src_path).name} was not built, so the revision shipped "
+                f"without it. {resume_hint(ctx, producer_of(spec, extra['from']) or 'build')}"))
+            continue
         cmd += ["--also", f"{src_path}:{render(extra['to'], ctx)}"]
     cmd += ["--prune-keep", str(ship.get("prune_keep", 3))]
     if ship.get("tag_name"):
@@ -878,6 +930,11 @@ def main() -> int:
 
     execute_steps(spec, ctx, args, scheduled)
 
+    if ctx.get("incomplete"):
+        # Exit 0 so the workflow commits the registry; it raises the alarm and turns the leg red from the output.
+        log(f"DONE, INCOMPLETE: {spec['code']} {ctx['revision']}: "
+            + " | ".join(ctx["incomplete"].values()))
+        return 0
     log(f"DONE — {spec['code']} {ctx['revision']} "
         f"(effective {ctx['effective_date']}): {' -> '.join(scheduled)}")
     return 0

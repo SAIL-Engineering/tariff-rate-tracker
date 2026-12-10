@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tariff-rate-tracker:ch99-notes:v1",
+  "title": "Chapter 99 U.S. notes of one HTSUS revision, format version 1",
+  "description": "us_<year>_rev_<n>.ch99_notes.json, built by scripts/hts_automation/build_ch99_notes.py and shipped to SAIL GTX server/data/hts, where the post-entry audit reads it (parseChapter99Notes). The tracker owns this format: any change is a new schema version, made here first and then in SAIL's reader. Cite IDs are unique within a file (build_ch99_notes.py enforces it; JSON Schema cannot).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "jurisdiction", "revision", "release", "source_url", "source_sha256", "records"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "jurisdiction": {"const": "US"},
+    "revision": {
+      "description": "The HTSUS revision, as in the file name: 2026_rev_24.",
+      "type": "string",
+      "pattern": "^[0-9]{4}_rev_[0-9]+$"
+    },
+    "release": {
+      "description": "The USITC release name: 2026HTSRev24.",
+      "type": "string",
+      "pattern": "^[0-9]{4}HTSRev[0-9]+$"
+    },
+    "source_url": {
+      "description": "The Chapter 99 PDF of the release, as USITC reststop serves it.",
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "source_sha256": {
+      "description": "SHA-256 of that PDF.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "records": {
+      "description": "One record per outer note's lead text and per lettered paragraph, in the PDF's order.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/record"}
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subchapter", "note_number", "paragraph", "cite_id", "chunk_text", "page"],
+      "properties": {
+        "subchapter": {"type": "string", "pattern": "^[IVXLCDM]+$"},
+        "note_number": {"type": "string", "pattern": "^[0-9]+$"},
+        "paragraph": {
+          "description": "The lettered paragraph, or null for the note's own text before its (a).",
+          "oneOf": [{"type": "null"}, {"type": "string", "pattern": "^\\([a-z]\\)$"}]
+        },
+        "cite_id": {
+          "description": "USN-99-<subchapter>-<note number><paragraph>: USN-99-III-52(h).",
+          "type": "string",
+          "pattern": "^USN-99-[IVXLCDM]+-[0-9]+(\\([a-z]\\))?$"
+        },
+        "chunk_text": {
+          "description": "The text, whitespace collapsed to single spaces.",
+          "type": "string",
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "page": {
+          "description": "The PDF page, when known.",
+          "oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]
+        }
+      }
+    }
+  }
+}

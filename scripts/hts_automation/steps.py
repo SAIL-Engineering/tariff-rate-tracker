@@ -92,7 +92,9 @@ def step_consumes(spec: dict, name: str, rates_only: bool = False) -> tuple:
       - US ship also ships the raw dataset;
       - EVERY ship.also `from` key is consumed, so the preflight catches a
         missing Explorer dataset or duty-rates dir at plan time instead of
-        four steps into a run (after a Pinecone publish);
+        four steps into a run (after a Pinecone publish), except an
+        `optional` one: its producer may fail in isolation (US: the notes
+        step's Chapter 99 part), and do_ship then ships without it;
       - a rates-only refresh ships ONLY the duty artifacts (do_ship reduces
         its `also` list the same way), so the preflight must not demand the
         corpus/Explorer artifacts the reduced run never rebuilds."""
@@ -107,7 +109,8 @@ def step_consumes(spec: dict, name: str, rates_only: bool = False) -> tuple:
         if rates_only:
             also = [a for a in also if a.get("from") in RATES_ONLY_SHIP_KEYS]
         extra = tuple(a["from"] for a in also
-                      if a.get("from") and a["from"] not in base)
+                      if a.get("from") and a["from"] not in base
+                      and not a.get("optional"))
         if ship.get("source") == "dataset_json":
             extra = ("dataset_json",) + extra
         return base + extra

@@ -63,7 +63,9 @@
         "source": {"type": "string"}, "dest_path": {"type": "string"},
         "also": {"type": "array", "items": {
           "type": "object", "required": ["from", "to"],
-          "properties": {"from": {"type": "string"}, "to": {"type": "string"}}}},
+          "properties": {"from": {"type": "string"}, "to": {"type": "string"},
+                         "optional": {"type": "boolean",
+                                      "$comment": "Shipped when built; skipped with the alarm raised when its producer failed in isolation."}}}},
         "prune_keep": {"type": "integer"},
         "tag_name": {"type": "string"}, "commit_message": {"type": "string"}
       }

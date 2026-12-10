@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Build server/data/hts/us_<year>_rev_<n>.ch99_notes.json from the tariff tracker's per-revision Chapter 99 output.
+"""Build us_<year>_rev_<n>.ch99_notes.json: the Chapter 99 U.S. notes of one HTSUS revision, as SAIL GTX reads them.
 
-Vendored byte for byte from SAIL GTX scripts/pea/build-ch99-notes.py (the file's contract is SAIL's: its reader
-parseChapter99Notes and its release check scripts/pea/check-ch99-notes.mjs). Change it there first, then copy it here.
+This tracker produces the file and owns its format. The contract is schemas/ch99_notes.v1.schema.json (schema_version
+1), which SAIL GTX's reader (server/src/services/postEntryAudit/evaluate/adapters/htsFiles.ts, parseChapter99Notes)
+reads. A change to the format is a new schema version: here first, then in SAIL's reader.
 
-The post-entry audit reads the chapter 99 U.S. notes of the HTS revision in force on an entry's date from this file
-(server/src/services/postEntryAudit/evaluate/adapters/htsFiles.ts, chapter99NotesFromFiles). The HTS revision pipeline
-runs this script for every new revision and ships its output beside the revision's other files, so a new revision needs
+The post-entry audit reads the chapter 99 U.S. notes of the HTS revision in force on an entry's date from this file.
+The notes step's Chapter 99 part (ch99_notes_step.py) builds it for every new US revision with build() and render(),
+and the ship step commits it to SAIL GTX's server/data/hts beside the revision's other files, so a new revision needs
 no step in SAIL. Standard library only (the parquet input needs pyarrow).
 
-Input, either:
+Input on the command line (for a backfill; the notes step calls build() directly), either:
   --inventory FILE        the JSON `src/chapter99_inventory.py` writes (notes + sources), or
   --normalized-dir DIR    a normalized revision directory: chapter99_notes.parquet + chapter99_inventory_sources.json
 
@@ -18,18 +19,22 @@ spaces past the note's first "(a)" (the PDF's page margins shift it; a nested (i
 past the note's number, is the note's own record. Fails loudly (exit 1, nothing written) on a
 revision mismatch, no notes, an empty record, or a source without its hash.
 
-  python3 -I scripts/pea/build-ch99-notes.py --inventory build/ch99_inventory.json --revision 2026_rev_24 \
-      --out server/data/hts/us_2026_rev_24.ch99_notes.json
+  python3 -I scripts/hts_automation/build_ch99_notes.py --inventory build/ch99_inventory.json --revision 2026_rev_24 \
+      --out us_2026_rev_24.ch99_notes.json
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 REVISION = re.compile(r"^(\d{4})_rev_(\d+)$")
+# The format version every file carries, and its JSON schema beside this script.
+SCHEMA_VERSION = 1
+SCHEMA = Path(__file__).resolve().parent / "schemas" / f"ch99_notes.v{SCHEMA_VERSION}.schema.json"
 MARK = re.compile(r"^( *)\(([a-z])\)(?:\s|$)")
 
 
@@ -108,17 +113,32 @@ def build(notes: list[dict], pdf: dict, revision: str, release: str, source_url:
     ids = [r["cite_id"] for r in records]
     if len(set(ids)) != len(ids):
         raise ValueError("two records share a citation")
-    return {"schema_version": 1, "jurisdiction": "US", "revision": revision, "release": release,
+    return {"schema_version": SCHEMA_VERSION, "jurisdiction": "US", "revision": revision, "release": release,
             "source_url": url, "source_sha256": sha, "records": records}
 
 
-def write(doc: dict, out: Path) -> None:
+def render(doc: dict) -> str:
     """One record per line, so a revision's change reads as a diff of the notes that changed."""
     head = {k: v for k, v in doc.items() if k != "records"}
     body = ",\n".join("  " + json.dumps(r, ensure_ascii=False, separators=(", ", ": ")) for r in doc["records"])
     text = json.dumps(head, ensure_ascii=False, indent=1)[:-2] + ',\n "records": [\n' + body + "\n ]\n}\n"
     json.loads(text)
-    out.write_text(text, encoding="utf-8")
+    return text
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write the whole text or nothing: a failed write leaves no partial file behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_text(text, encoding="utf-8")
+        os.replace(part, path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def write(doc: dict, out: Path) -> None:
+    write_atomic(out, render(doc))
 
 
 def main() -> int:
@@ -141,7 +161,6 @@ def main() -> int:
     except (ValueError, KeyError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    a.out.parent.mkdir(parents=True, exist_ok=True)
     write(doc, a.out)
     print(f"{a.out}: {len(doc['records'])} records from {len(notes)} notes of {a.revision}")
     return 0

@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
-"""The notes step's chapter 99 part (US): the revision's Chapter 99 U.S. notes as SAIL GTX reads them.
+"""The notes step's Chapter 99 part (US): the revision's Chapter 99 U.S. notes as SAIL GTX reads them.
 
 Downloads the release's Chapter 99 PDF from USITC reststop into data/us_notes/chapter99_<revision>.pdf (the path
-src/chapter99_inventory.R reads), checks its header names the revision, splits it into outer notes with
-src/chapter99_inventory.py's own note_index (the census's parse), and writes `<notes_dir>/<jur>_<revision>.ch99_notes.json`
-with build_ch99_notes.py. The ship step commits it to server/data/hts/ beside the revision's other files, so SAIL's
-post-entry audit reads U.S. note 52 (and every other chapter 99 note) of each revision with no step in SAIL.
-Fails (exit 2) on a download, header or parse failure, or a note count that falls by more than --max-removed-pct
-against the previous revision's file; nothing is written then.
+src/chapter99_inventory.R reads; a copy already there is reused), checks its header names the revision, splits it into
+outer notes with src/chapter99_inventory.py's note_index (the census's parse), and builds the file with
+build_ch99_notes.py (format: schemas/ch99_notes.v1.schema.json). Only once every check has passed, it writes:
+
+  <out>                              us_<revision>.ch99_notes.json; the ship step commits it to SAIL GTX's server/data/hts
+  <out without .json>.manifest.json  its note list; the workflow commits it to this repo, so the next revision's drift
+                                     gate has a previous revision even on a fresh CI checkout
+
+Fails (exit 2, nothing written, a PDF it downloaded removed again) on a download, header or parse failure, or when
+more than --max-removed-pct of the notes of the immediately previous revision are gone: the newest manifest under
+--notes-root of an older revision, ordered by year and revision number. refresh.py runs this as its own process and
+isolates its failure: the alarm is raised and the rest of the rollout ships everything else.
+
+Never published to Pinecone: the classification search reads the notes step's own corpus, which stops at chapter 98.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,43 +32,141 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "src"))
 
+import build_ch99_notes  # noqa: E402
 from build_hts_notes import download_pdf, release_for_revision, source_url  # noqa: E402
 from chapter99_inventory import note_index  # noqa: E402
 from section301_sources import sha, verify_revision_header  # noqa: E402
 
+JURISDICTION = "us"
+PDF_DIR = ROOT / "data" / "us_notes"
+REVISION = re.compile(r"^(\d{4})_rev_(\d+)$")
+MANIFEST_NAME = re.compile(r"^[a-z]{2}_(\d{4}_rev_\d+)\.ch99_notes\.manifest\.json$")
 
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--revision", required=True)
-    p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--previous", type=Path, help="the previous revision's ch99_notes.json, for the drift gate")
-    p.add_argument("--max-removed-pct", type=float, default=10.0)
-    a = p.parse_args()
-    release = release_for_revision(a.revision)
-    url = source_url(release, "Chapter 99")
-    pdf = ROOT / "data" / "us_notes" / f"chapter99_{a.revision}.pdf"
-    if not pdf.is_file():
-        download_pdf(url, pdf)
-    text = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True)
-    verify_revision_header(text, a.revision)
+
+class StepError(Exception):
+    """A check that failed, reported in one line."""
+
+
+def revision_key(revision: str) -> tuple[int, int] | None:
+    """(year, revision number): 2026_rev_9 -> (2026, 9), so it orders before (2026, 10) and (2026, 24)."""
+    m = REVISION.match(revision)
+    return (int(m[1]), int(m[2])) if m else None
+
+
+def manifest_path(out: Path) -> Path:
+    return out.with_name(out.name.removesuffix(".json") + ".manifest.json")
+
+
+def previous_manifest(notes_root: Path, revision: str) -> Path | None:
+    """The manifest of the newest revision older than `revision` under notes_root/*/, by (year, revision number).
+
+    Never by file name: as text, rev_9 sorts after rev_24, and a later revision is never the previous one."""
+    current = revision_key(revision)
+    if current is None or not notes_root.is_dir():
+        return None
+    older = []
+    for path in notes_root.glob(f"*/{JURISDICTION}_*.ch99_notes.manifest.json"):
+        m = MANIFEST_NAME.match(path.name)
+        key = revision_key(m[1]) if m else None
+        if key is not None and key < current:
+            older.append((key, path))
+    return max(older)[1] if older else None
+
+
+def note_key(note: dict) -> str:
+    return f"{note['subchapter']}-{note['number']}"
+
+
+def pdf_text(pdf: Path) -> str:
+    """The PDF as `pdftotext -layout` reads it, the way build_hts_notes.py reads every other chapter."""
+    proc = subprocess.run(["pdftotext", "-layout", str(pdf), "-"], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise StepError(f"pdftotext failed on {pdf.name}: {(proc.stderr or proc.stdout).strip()[:200]}")
+    return proc.stdout
+
+
+def chapter99_notes(text: str, revision: str) -> list[dict]:
+    """The PDF's outer notes, after checking its header names the revision."""
+    if not text.strip():
+        raise StepError("pdftotext read no text from the Chapter 99 PDF")
+    try:
+        verify_revision_header(text, revision)
+    except ValueError as error:
+        raise StepError(str(error)) from error
     notes, _ = note_index(text)
     if not notes:
-        print(f"ERROR: no chapter 99 U.S. notes parsed from {pdf}", file=sys.stderr)
+        raise StepError("no chapter 99 U.S. notes parsed")
+    return [{"subchapter": n["subchapter"], "number": str(n["number"]), "text": n["text"]} for n in notes]
+
+
+def lost_notes(previous: Path, notes: list[dict], max_removed_pct: float) -> str | None:
+    """Why the parse is refused, when it lost too many of the previous revision's notes; None when it did not."""
+    before = set(json.loads(previous.read_text(encoding="utf-8"))["notes"])
+    lost = before - {note_key(n) for n in notes}
+    if before and 100.0 * len(lost) / len(before) > max_removed_pct:
+        return f"{len(lost)} of the {len(before)} chapter 99 notes of {previous.name} are gone: {sorted(lost)[:10]}"
+    return None
+
+
+def build_outputs(revision: str, pdf: Path, notes_root: Path | None, max_removed_pct: float) -> tuple[str, dict]:
+    """The notes file's text and its manifest; raises StepError (or an I/O error) on any failure."""
+    release = release_for_revision(revision)
+    url = source_url(release, "Chapter 99")
+    notes = chapter99_notes(pdf_text(pdf), revision)
+    previous = previous_manifest(notes_root, revision) if notes_root else None
+    if previous:
+        problem = lost_notes(previous, notes, max_removed_pct)
+        if problem:
+            raise StepError(problem)
+        print(f"drift gate passed against {previous.name}", flush=True)
+    doc = build_ch99_notes.build(notes, {"url": url, "sha256": sha(pdf.read_bytes())}, revision, release, None)
+    text = build_ch99_notes.render(doc)
+    manifest = {"revision": revision, "source_sha256": doc["source_sha256"],
+                "ch99_notes_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "records": len(doc["records"]), "notes": [note_key(n) for n in notes]}
+    return text, manifest
+
+
+def write_outputs(out: Path, text: str, manifest: dict) -> None:
+    """The notes file, then its manifest, each whole or not at all; when either fails, neither is left."""
+    written: list[Path] = []
+    try:
+        for path, body in ((out, text), (manifest_path(out), json.dumps(manifest, indent=1) + "\n")):
+            build_ch99_notes.write_atomic(path, body)
+            written.append(path)
+    except BaseException:
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--revision", required=True, help="2026_rev_24")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--notes-root", type=Path,
+                   help="the directory of per-revision notes directories (data/hts_notes), for the drift gate")
+    p.add_argument("--max-removed-pct", type=float, default=10.0)
+    a = p.parse_args(argv)
+    if revision_key(a.revision) is None:
+        print(f"ERROR: revision {a.revision!r} is not <year>_rev_<n>", file=sys.stderr)
         return 2
-    if a.previous and a.previous.is_file():
-        before = {(r["subchapter"], r["note_number"]) for r in json.loads(a.previous.read_text(encoding="utf-8"))["records"]}
-        now = {(n["subchapter"], str(n["number"])) for n in notes}
-        lost = before - now
-        if before and 100.0 * len(lost) / len(before) > a.max_removed_pct:
-            print(f"ERROR: {len(lost)} of {len(before)} chapter 99 notes of the previous revision are gone: {sorted(lost)[:10]}", file=sys.stderr)
-            return 2
-    inventory = a.out.with_name(a.out.name.replace(".ch99_notes.json", ".ch99_inventory_notes.json"))
-    inventory.parent.mkdir(parents=True, exist_ok=True)
-    inventory.write_text(json.dumps({"revision": a.revision, "notes": notes, "sources": [
-        {"id": f"USITC-{a.revision}-inventory-pdf", "sha256": sha(pdf.read_bytes()), "url": url}]}), encoding="utf-8")
-    status = subprocess.run([sys.executable, str(HERE / "build_ch99_notes.py"), "--inventory", str(inventory),
-                             "--revision", a.revision, "--release", release, "--out", str(a.out)]).returncode
-    return 0 if status == 0 else 2
+    pdf = PDF_DIR / f"chapter99_{a.revision}.pdf"
+    downloaded = False
+    try:
+        if not pdf.is_file():
+            download_pdf(source_url(release_for_revision(a.revision), "Chapter 99"), pdf)
+            downloaded = True
+        text, manifest = build_outputs(a.revision, pdf, a.notes_root, a.max_removed_pct)
+        write_outputs(a.out, text, manifest)
+    except (StepError, ValueError, KeyError, OSError, RuntimeError) as error:
+        if downloaded:
+            pdf.unlink(missing_ok=True)
+        detail = str(error) if isinstance(error, StepError) else f"{type(error).__name__}: {error}"
+        print(f"ERROR: chapter 99 notes of {a.revision}: {detail}", file=sys.stderr)
+        return 2
+    print(f"{a.out}: {manifest['records']} records from {len(manifest['notes'])} notes of {a.revision}")
+    return 0
 
 
 if __name__ == "__main__":

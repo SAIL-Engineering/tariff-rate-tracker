@@ -701,6 +701,7 @@ def build_corpus(revision: str, release: str, out_dir: Path) -> dict[str, Any]:
 
     sources: list[tuple[str, str, int | None]] = [
         ("gri", "General Rules of Interpretation", None),
+        # Chapters 1-98 only, on purpose: the classifier reads these notes and must never decide Chapter 99.
         *[(f"chapter_{number:02d}", f"Chapter {number}", number)
           for number in range(1, 99)],
     ]

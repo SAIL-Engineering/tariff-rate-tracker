@@ -195,8 +195,11 @@ jobs:
           python3 scripts/hts_automation/update_env_vars.py revert \
             --snapshot "${HTS_ENV_SNAPSHOT_PATH}"
 
+      # Also raised when the rollout shipped incomplete: a part built in
+      # isolation failed (US: the Chapter 99 U.S. notes) and the revision
+      # shipped everything else (refresh.py's `incomplete` output).
       - name: Open failure issue
-        if: failure()
+        if: failure() || steps.rollout.outputs.incomplete != ''
         uses: actions/github-script@v7
         env:
           # Set by an adapter's gate alarm (TW: a 海關進口稅則 amendment while a
@@ -206,21 +209,32 @@ jobs:
           # Set when the gate has held an unusable upstream release past its
           # grace period (EU/XI: a stale CIRCABC export). Same env rule.
           ROLLOUT_HELD: ${{ steps.rollout.outputs.held_overdue }}
+          # Set when a part of the revision did not ship (same env rule: the
+          # text quotes a parse error).
+          ROLLOUT_INCOMPLETE: ${{ steps.rollout.outputs.incomplete }}
+          JOB_STATUS: ${{ job.status }}
         with:
           script: |
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const alarm = process.env.ROLLOUT_ALARM;
             const held = process.env.ROLLOUT_HELD;
+            const incomplete = process.env.ROLLOUT_INCOMPLETE;
+            const onlyIncomplete = incomplete && process.env.JOB_STATUS === 'success';
             const title = alarm
               ? `Provisional-rate alarm — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
               : held
               ? `Upstream release held too long — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
+              : onlyIncomplete
+              ? `HTS Revision Update shipped incomplete: ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
               : `HTS Revision Update failed — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`;
             const body = alarm
               ? `Run: ${runUrl}\n\n${alarm}\n\nCheck again locally with:\n\n    python3 scripts/hts_automation/acquire/tw_customs.py law`
               : held
               ? `Run: ${runUrl}\n\n${held}\n\nThe published revision is still serving, so ${{ matrix.jurisdiction }} rates are as old as that revision. The leg goes green by itself once the publisher posts a usable release.`
-              : `Run: ${runUrl}\n\nThe automated ${{ matrix.jurisdiction }} HTS revision rollout failed. Env vars were rolled back if a snapshot existed (US); the Pinecone namespace + Supabase row may need manual inspection. Resume locally with:\n\n    python3 scripts/hts_automation/refresh.py -j ${{ matrix.jurisdiction }} --from-step <step>`;
+              : onlyIncomplete
+              ? `Run: ${runUrl}\n\n${incomplete}\n\nEvery other step of the run completed and shipped; the leg is red only for this.`
+              : `Run: ${runUrl}\n\nThe automated ${{ matrix.jurisdiction }} HTS revision rollout failed. Env vars were rolled back if a snapshot existed (US); the Pinecone namespace + Supabase row may need manual inspection. Resume locally with:\n\n    python3 scripts/hts_automation/refresh.py -j ${{ matrix.jurisdiction }} --from-step <step>`
+                + (incomplete ? `\n\nAlso incomplete: ${incomplete}` : '');
             try {
               await github.rest.issues.create({
                 owner: context.repo.owner,
@@ -247,7 +261,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           case "${{ matrix.jurisdiction }}" in
-            US) git add config/revision_dates.csv data/hts_notes/*/*.notes.manifest.json ;;
+            US) git add config/revision_dates.csv data/hts_notes/*/*.notes.manifest.json data/hts_notes/*/*.ch99_notes.manifest.json ;;
             CA) git add config/jurisdictions/ca_revisions.csv data/ca_tariff_source/*.csv ;;
             EU) git add config/jurisdictions/eu_revisions.csv data/eu_tariff_source/*.csv ;;
             GB) git add config/jurisdictions/gb_revisions.csv data/gb_tariff_source/*.csv data/gb_tariff_source/state.json ;;
@@ -264,3 +278,16 @@ jobs:
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push
           fi
+
+      # Last, once everything else has shipped and the registry is committed:
+      # a revision that shipped without one of its parts turns the leg red
+      # (issues are disabled on this repo, so the issue step alone alerts no
+      # one). The next night's gate sees the revision published and goes
+      # green; the issue's commands build and ship the missing part.
+      - name: Fail the leg when the revision shipped incomplete
+        if: success() && steps.rollout.outputs.incomplete != ''
+        env:
+          ROLLOUT_INCOMPLETE: ${{ steps.rollout.outputs.incomplete }}
+        run: |
+          echo "::error title=HTS ${{ matrix.jurisdiction }} shipped incomplete::${ROLLOUT_INCOMPLETE}"
+          exit 1

@@ -33,6 +33,7 @@
   },
   "notes": {
     "chapter99": true,
+    "_comment_chapter99": "Chapter 99's U.S. notes (ch99_notes_step.py) go to SAIL GTX's post-entry audit only: shipped, never published to Pinecone. Their build is isolated; a failure raises the alarm and the rest of the rollout ships.",
     "out_dir": "data/hts_notes/{revision}",
     "keep": 2,
     "golden_queries": "config/jurisdictions/us_notes_golden_queries.json",
@@ -57,7 +58,9 @@
       },
       {
         "from": "ch99_notes_json",
-        "to": "server/data/hts/us_{year}_rev_{number}.ch99_notes.json"
+        "to": "server/data/hts/us_{year}_rev_{number}.ch99_notes.json",
+        "optional": true,
+        "_comment": "Built by the notes step's isolated Chapter 99 part. When that part fails, the file is absent, the alarm is raised, and the revision ships without it."
       }
     ],
     "prune_keep": 3,
