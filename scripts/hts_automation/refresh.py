@@ -94,6 +94,8 @@ def build_ctx(spec: dict, res) -> RunCtx:
     # preflight/ship machinery declarative.
     ctx["notes_dir"] = notes_dir
     ctx["notes_json"] = str(Path(notes_dir) / f"{notes_prefix}.json")
+    # Chapter 99 U.S. notes as SAIL GTX's post-entry audit reads them (US: notes.chapter99), shipped to server/data/hts.
+    ctx["ch99_notes_json"] = str(Path(notes_dir) / f"{ctx['jur_lower']}_{ctx['revision']}.ch99_notes.json")
     ctx["notes_manifest"] = str(Path(notes_dir) / f"{notes_prefix}.manifest.json")
     for family in ("gri", "section", "chapter"):
         ctx[f"notes_{family}_jsonl"] = str(
@@ -404,6 +406,17 @@ def do_notes(spec: dict, ctx: RunCtx, args) -> None:
     for chapter in notes.get("no_notes_chapters", [77]):
         cmd += ["--no-notes-chapter", str(chapter)]
     run(cmd, REGISTRY["notes"].exit_code)
+
+    # Chapter 99's U.S. notes for SAIL GTX (the forced labor relief of note 52 and every other chapter 99 note), one
+    # file per revision. The previous revision's file, when this checkout keeps it, gates a parse that lost notes.
+    if notes.get("chapter99"):
+        cmd = [sys.executable, str(HERE / "ch99_notes_step.py"),
+               "--revision", ctx["revision"], "--out", ctx["ch99_notes_json"]]
+        previous = sorted(Path(ctx["notes_dir"]).parent.glob(f"*/{ctx['jur_lower']}_*.ch99_notes.json"))
+        previous = [p for p in previous if p.name != Path(ctx["ch99_notes_json"]).name]
+        if previous:
+            cmd += ["--previous", str(previous[-1])]
+        run(cmd, REGISTRY["notes"].exit_code)
 
 
 def do_publish(spec: dict, ctx: RunCtx, args) -> None:

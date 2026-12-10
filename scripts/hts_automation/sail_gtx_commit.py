@@ -108,6 +108,8 @@ _CODES_FILE_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.codes\.json$")
 # Derived duty rates: the per-revision index file plus its chapter directory.
 _RATES_INDEX_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.rates\.index\.json$")
 _RATES_DIR_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.rates$")
+# Chapter 99 U.S. notes for SAIL GTX's post-entry audit, one per revision (us_2026_rev_24.ch99_notes.json).
+_CH99_NOTES_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.ch99_notes\.json$")
 
 
 def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list[str]:
@@ -148,6 +150,11 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
             if c:
                 indexes.setdefault(c.group(1), []).append(
                     ((int(c.group(2)), int(c.group(3))), name))
+                continue
+            cn = _CH99_NOTES_RE.match(name)
+            if cn:
+                indexes.setdefault(cn.group(1) + ":ch99-notes", []).append(
+                    ((int(cn.group(2)), int(cn.group(3))), name))
                 continue
             ri = _RATES_INDEX_RE.match(name)
             if ri:

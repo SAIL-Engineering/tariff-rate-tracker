@@ -32,6 +32,7 @@
     "golden_queries": "config/jurisdictions/us_golden_queries.json"
   },
   "notes": {
+    "chapter99": true,
     "out_dir": "data/hts_notes/{revision}",
     "keep": 2,
     "golden_queries": "config/jurisdictions/us_notes_golden_queries.json",
@@ -53,6 +54,10 @@
       {
         "from": "codes_json",
         "to": "server/data/hts/us_{year}_rev_{number}.codes.json"
+      },
+      {
+        "from": "ch99_notes_json",
+        "to": "server/data/hts/us_{year}_rev_{number}.ch99_notes.json"
       }
     ],
     "prune_keep": 3,

@@ -137,8 +137,10 @@ def test_us_notes_steps_are_additive_and_declared(monkeypatch):
     assert produced == {
         "notes_json", "notes_manifest", "notes_gri_jsonl",
         "notes_section_jsonl", "notes_chapter_jsonl",
+        # The chapter 99 U.S. notes file SAIL GTX's post-entry audit reads; shipped, never published to Pinecone.
+        "ch99_notes_json",
     }
-    assert set(step_consumes(s, "publish_notes")) == produced - {"notes_json"}
+    assert set(step_consumes(s, "publish_notes")) == produced - {"notes_json", "ch99_notes_json"}
     assert set(refresh.required_env(s, ["publish_notes"])) == {
         "PINECONE_API_KEY", "PINECONE_NOTES_INDEX",
     }
