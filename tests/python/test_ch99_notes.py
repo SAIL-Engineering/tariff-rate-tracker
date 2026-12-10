@@ -394,7 +394,8 @@ def test_the_ship_preflight_does_not_demand_the_optional_chapter99_file(tmp_path
 
 @pytest.mark.parametrize("built", [False, True], ids=["notes-not-built", "notes-built"])
 def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, built):
-    """The real sail_gtx_commit.py, against a local stand-in for SAIL GTX holding revisions 22-24, ships revision 25."""
+    """The real sail_gtx_commit.py, against a local stand-in for SAIL GTX holding revisions 22-24, ships revision 25:
+    the datasets and node indexes prune to 3, the Chapter 99 notes files never do."""
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text("")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
@@ -447,7 +448,7 @@ def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, bui
     expected = {("A", f"{d}/hts_2026_revision_25.json"), ("A", f"{d}/us_2026_rev_25.codes.json"),
                 ("D", f"{d}/hts_2026_revision_22.json"), ("D", f"{d}/us_2026_rev_22.codes.json")}
     if built:
-        expected |= {("A", f"{d}/us_2026_rev_25.ch99_notes.json"), ("D", f"{d}/us_2026_rev_22.ch99_notes.json")}
+        expected |= {("A", f"{d}/us_2026_rev_25.ch99_notes.json")}
         assert "incomplete" not in ctx
     else:
         assert "was not built, so the revision shipped without it" in ctx["incomplete"]["ch99_notes_json"]

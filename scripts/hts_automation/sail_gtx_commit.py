@@ -108,8 +108,8 @@ _CODES_FILE_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.codes\.json$")
 # Derived duty rates: the per-revision index file plus its chapter directory.
 _RATES_INDEX_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.rates\.index\.json$")
 _RATES_DIR_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.rates$")
-# Chapter 99 U.S. notes for SAIL GTX's post-entry audit, one per revision (us_2026_rev_24.ch99_notes.json).
-_CH99_NOTES_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.ch99_notes\.json$")
+# Chapter 99 U.S. notes (us_<revision>.ch99_notes.json) match none of these on purpose: they are never pruned
+# (retention decision 2026-12-09), so the post-entry audit reads the notes of every revision it was ever shipped.
 
 
 def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list[str]:
@@ -118,7 +118,8 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
     the new file.
 
     Ordering is by (year, revision) parsed from the filename — NOT lexical, which
-    would sort revision_9 after revision_10."""
+    would sort revision_9 after revision_10. Chapter 99 notes files are never
+    pruned: no pattern here matches them."""
     removed: list[str] = []
     for directory in sorted({os.path.dirname(d) for d in dest_paths if os.path.dirname(d)}):
         abs_dir = os.path.join(workdir, directory)
@@ -150,11 +151,6 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
             if c:
                 indexes.setdefault(c.group(1), []).append(
                     ((int(c.group(2)), int(c.group(3))), name))
-                continue
-            cn = _CH99_NOTES_RE.match(name)
-            if cn:
-                indexes.setdefault(cn.group(1) + ":ch99-notes", []).append(
-                    ((int(cn.group(2)), int(cn.group(3))), name))
                 continue
             ri = _RATES_INDEX_RE.match(name)
             if ri:
