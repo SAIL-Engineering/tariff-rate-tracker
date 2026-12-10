@@ -329,6 +329,24 @@ def test_a_failed_basic_run_prints_its_own_resume_commands(tmp_path, monkeypatch
     rerun = "python3 scripts/hts_automation/refresh.py -j US --revision 2027_basic --skip-scrape"
     assert f"`{rerun} --until notes`" in said and f"`{rerun} --only ship`" in said
     assert "without us_2027_basic.ch99_notes.json" in said
+    assert "add --allow-large-diff to the build" in said
+    assert "commit data/hts_notes/2027_basic/us_2027_basic.ch99_notes.manifest.json to this repo by hand" in said
+    assert said.endswith("the next revision's drift gate reads it.")  # not cut short
+
+
+@pytest.mark.parametrize("allow_large_diff", [False, True])
+def test_allow_large_diff_lifts_the_chapter99_drift_gate(tmp_path, monkeypatch, allow_large_diff):
+    spec = us_spec(monkeypatch, tmp_path)
+    ctx = us_ctx(spec)
+    monkeypatch.setattr(refresh, "run", lambda cmd, exit_code: None)
+    steps = []
+    monkeypatch.setattr(refresh.subprocess, "run", lambda cmd, **kw: steps.append(cmd) or subprocess.CompletedProcess(
+        cmd, 2, stderr="ERROR: invented\n"))
+    refresh.do_notes(spec, ctx, SimpleNamespace(allow_large_diff=allow_large_diff))
+    assert len(steps) == 1 and steps[0][1] == str(refresh.CH99_NOTES_STEP)
+    assert ("--max-removed-pct" in steps[0]) is allow_large_diff
+    if allow_large_diff:
+        assert steps[0][steps[0].index("--max-removed-pct") + 1] == "100"
 
 
 def test_a_chapter99_step_that_runs_too_long_is_stopped_and_alarmed(tmp_path, monkeypatch):

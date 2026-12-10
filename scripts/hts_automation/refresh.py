@@ -408,7 +408,7 @@ def do_notes(spec: dict, ctx: RunCtx, args) -> None:
     run(cmd, REGISTRY["notes"].exit_code)
 
     if notes.get("chapter99"):
-        build_chapter99_notes(ctx)
+        build_chapter99_notes(ctx, allow_large_diff=getattr(args, "allow_large_diff", False))
 
 
 CH99_NOTES_STEP = HERE / "ch99_notes_step.py"
@@ -416,17 +416,21 @@ CH99_NOTES_STEP = HERE / "ch99_notes_step.py"
 CH99_NOTES_TIMEOUT = 900
 
 
-def build_chapter99_notes(ctx: RunCtx) -> bool:
+def build_chapter99_notes(ctx: RunCtx, allow_large_diff: bool = False) -> bool:
     """The notes step's Chapter 99 part, isolated from the rest of the rollout; True when the file was built.
 
     Chapter 99's U.S. notes (note 52's forced labor relief for USMCA goods, and every other chapter 99 note) go to
     SAIL GTX's post-entry audit, one file per revision, and never to Pinecone. They are built in their own process,
     and a failure there is alarmed, never fatal: no file is left for this revision, record_incomplete raises the
     workflow's failure alarm, and the notes publish and the ship of the revision's other files go on. The ship step
-    skips the absent file, and SAIL GTX says the revision's chapter 99 notes are not loaded until it ships."""
+    skips the absent file, and SAIL GTX says the revision's chapter 99 notes are not loaded until it ships.
+
+    --allow-large-diff (a known restructure) lifts the step's drift gate too, as it lifts verify's."""
     out = ctx.artifact("ch99_notes_json")
     cmd = [sys.executable, str(CH99_NOTES_STEP), "--revision", ctx["revision"], "--out", str(out),
            "--notes-root", str(Path(ctx["notes_dir"]).parent)]
+    if allow_large_diff:
+        cmd += ["--max-removed-pct", "100"]
     print("  $ " + " ".join(cmd), flush=True)
     try:
         proc = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, errors="replace", timeout=CH99_NOTES_TIMEOUT)
@@ -443,16 +447,24 @@ def build_chapter99_notes(ctx: RunCtx) -> bool:
         return True
     out.unlink(missing_ok=True)  # a file an earlier run left must not ship as this run's
     record_incomplete(ctx, "ch99_notes_json", (
-        f"{ctx['jur']} {ctx['revision']}: the Chapter 99 U.S. notes were not built ({problem}). The rollout goes on "
-        f"without {out.name}, so SAIL GTX's post-entry audit reports these notes as not loaded until it ships. "
+        f"{ctx['jur']} {ctx['revision']}: the Chapter 99 U.S. notes were not built ({problem[:300]}). "
+        f"The rollout goes on without {out.name}, so SAIL GTX's post-entry audit reports these notes as not loaded "
+        f"until it ships. "
         f"{resume_hint(ctx, 'notes')}"))
     return False
 
 
 def resume_hint(ctx: RunCtx, producer: str) -> str:
     rerun = f"python3 scripts/hts_automation/refresh.py -j {ctx['jur']} --revision {ctx['revision']} --skip-scrape"
-    return (f"Once the cause is fixed, build it with `{rerun} --until {producer}` and ship it with "
+    hint = (f"Once the cause is fixed, build it with `{rerun} --until {producer}` and ship it with "
             f"`{rerun} --only ship` (files already in SAIL GTX are left as they are).")
+    if producer == "notes":
+        notes = Path(ctx["ch99_notes_json"])
+        manifest = notes.with_name(notes.name.removesuffix(".json") + ".manifest.json")
+        hint += (f" If the drift gate refused notes that were really removed, add --allow-large-diff to the build. "
+                 f"Then commit {manifest} to this repo by hand: only the workflow commits it, and the next "
+                 f"revision's drift gate reads it.")
+    return hint
 
 
 def record_incomplete(ctx: RunCtx, key: str, message: str) -> None:
@@ -461,7 +473,7 @@ def record_incomplete(ctx: RunCtx, key: str, message: str) -> None:
     gaps = ctx.setdefault("incomplete", {})
     if key in gaps:
         return
-    gaps[key] = " ".join(message.split())[:800]
+    gaps[key] = " ".join(message.split())[:1500]
     print(f"::error title=HTS {ctx['jur']} {ctx['revision']} incomplete::{gaps[key]}", flush=True)
     step_summary(f"### {ctx['jur']} {ctx['revision']}: incomplete\n\n{gaps[key]}\n")
     gh_output(incomplete=" | ".join(gaps.values()))
