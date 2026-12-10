@@ -10,14 +10,14 @@
     "schema_version": {"const": 1},
     "jurisdiction": {"const": "US"},
     "revision": {
-      "description": "The HTSUS revision, as in the file name: 2026_rev_24.",
+      "description": "The HTSUS revision, as in the file name: 2026_rev_24, or a Basic edition, 2027_basic.",
       "type": "string",
-      "pattern": "^[0-9]{4}_rev_[0-9]+$"
+      "pattern": "^[0-9]{4}_(rev_[0-9]+|basic)$"
     },
     "release": {
-      "description": "The USITC release name: 2026HTSRev24.",
+      "description": "The USITC release name: 2026HTSRev24, or 2027HTSBasic.",
       "type": "string",
-      "pattern": "^[0-9]{4}HTSRev[0-9]+$"
+      "pattern": "^[0-9]{4}HTS(Rev[0-9]+|Basic)$"
     },
     "source_url": {
       "description": "The Chapter 99 PDF of the release, as USITC reststop serves it.",

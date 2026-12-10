@@ -39,8 +39,10 @@ from section301_sources import sha, verify_revision_header  # noqa: E402
 
 JURISDICTION = "us"
 PDF_DIR = ROOT / "data" / "us_notes"
-REVISION = re.compile(r"^(\d{4})_rev_(\d+)$")
-MANIFEST_NAME = re.compile(r"^[a-z]{2}_(\d{4}_rev_\d+)\.ch99_notes\.manifest\.json$")
+# A US revision id: 2026_rev_24, or a year's Basic edition, 2027_basic (revision 0 of its year, as SAIL GTX's
+# hts_revisions numbers it).
+REVISION = re.compile(r"^(\d{4})_(?:rev_(\d+)|basic)$")
+MANIFEST_NAME = re.compile(r"^[a-z]{2}_(\d{4}_(?:rev_\d+|basic))\.ch99_notes\.manifest\.json$")
 
 
 class StepError(Exception):
@@ -48,9 +50,10 @@ class StepError(Exception):
 
 
 def revision_key(revision: str) -> tuple[int, int] | None:
-    """(year, revision number): 2026_rev_9 -> (2026, 9), so it orders before (2026, 10) and (2026, 24)."""
+    """(year, revision number): 2026_rev_9 -> (2026, 9), before (2026, 10) and (2026, 24); a Basic edition is
+    revision 0 of its year, 2027_basic -> (2027, 0), after (2026, 24) and before (2027, 1)."""
     m = REVISION.match(revision)
-    return (int(m[1]), int(m[2])) if m else None
+    return (int(m[1]), int(m[2] or 0)) if m else None
 
 
 def manifest_path(out: Path) -> Path:
@@ -142,14 +145,14 @@ def write_outputs(out: Path, text: str, manifest: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--revision", required=True, help="2026_rev_24")
+    p.add_argument("--revision", required=True, help="2026_rev_24, or 2027_basic")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--notes-root", type=Path,
                    help="the directory of per-revision notes directories (data/hts_notes), for the drift gate")
     p.add_argument("--max-removed-pct", type=float, default=10.0)
     a = p.parse_args(argv)
     if revision_key(a.revision) is None:
-        print(f"ERROR: revision {a.revision!r} is not <year>_rev_<n>", file=sys.stderr)
+        print(f"ERROR: revision {a.revision!r} is not <year>_rev_<n> or <year>_basic", file=sys.stderr)
         return 2
     pdf = PDF_DIR / f"chapter99_{a.revision}.pdf"
     downloaded = False

@@ -58,9 +58,9 @@
       },
       {
         "from": "ch99_notes_json",
-        "to": "server/data/hts/us_{year}_rev_{number}.ch99_notes.json",
+        "to": "server/data/hts/us_{revision}.ch99_notes.json",
         "optional": true,
-        "_comment": "Built by the notes step's isolated Chapter 99 part. When that part fails, the file is absent, the alarm is raised, and the revision ships without it."
+        "_comment": "Built by the notes step's isolated Chapter 99 part. When that part fails, the file is absent, the alarm is raised, and the revision ships without it. Named by {revision}, so a Basic edition ships as us_2027_basic.ch99_notes.json ({number} is 'basic' there)."
       }
     ],
     "prune_keep": 3,

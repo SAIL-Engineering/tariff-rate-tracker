@@ -31,7 +31,7 @@ import re
 import sys
 from pathlib import Path
 
-REVISION = re.compile(r"^(\d{4})_rev_(\d+)$")
+REVISION = re.compile(r"^(\d{4})_(?:rev_(\d+)|basic)$")  # 2026_rev_24, or a Basic edition: 2027_basic
 # The format version every file carries, and its JSON schema beside this script.
 SCHEMA_VERSION = 1
 SCHEMA = Path(__file__).resolve().parent / "schemas" / f"ch99_notes.v{SCHEMA_VERSION}.schema.json"
@@ -146,18 +146,19 @@ def main() -> int:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--inventory", type=Path)
     src.add_argument("--normalized-dir", type=Path)
-    p.add_argument("--revision", required=True, help="2026_rev_24")
-    p.add_argument("--release", help="2026HTSRev24 (default: from the revision)")
+    p.add_argument("--revision", required=True, help="2026_rev_24, or 2027_basic")
+    p.add_argument("--release", help="2026HTSRev24 or 2027HTSBasic (default: from the revision)")
     p.add_argument("--source-url", help="default: the source the input records")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
     m = REVISION.match(a.revision)
     if not m:
-        print(f"error: revision {a.revision!r} is not <year>_rev_<n>", file=sys.stderr)
+        print(f"error: revision {a.revision!r} is not <year>_rev_<n> or <year>_basic", file=sys.stderr)
         return 1
     try:
         notes, pdf = from_inventory(a.inventory, a.revision) if a.inventory else from_normalized(a.normalized_dir, a.revision)
-        doc = build(notes, pdf, a.revision, a.release or f"{m[1]}HTSRev{m[2]}", a.source_url)
+        release = a.release or (f"{m[1]}HTSRev{m[2]}" if m[2] else f"{m[1]}HTSBasic")
+        doc = build(notes, pdf, a.revision, release, a.source_url)
     except (ValueError, KeyError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -30,9 +30,10 @@ NOTES_KEYS = ("notes_json", "notes_manifest", "notes_gri_jsonl", "notes_section_
 
 
 def chapter99(revision: str, body: str | None = None) -> str:
-    """pdftotext -layout of an invented Chapter 99 PDF of `revision`."""
-    year, number = revision.split("_rev_")
-    return f"Harmonized Tariff Schedule of the United States ({year}) Revision {number}\n" + (body if body is not None else """\
+    """pdftotext -layout of an invented Chapter 99 PDF of `revision`, under the header USITC prints on page 1."""
+    year, _, number = revision.partition("_rev_")
+    edition = f"Revision {number} ({year})" if number else f"({revision.removesuffix('_basic')})"
+    return f"Harmonized Tariff Schedule of the United States {edition}\n" + (body if body is not None else """\
 SUBCHAPTER I
 U.S. Notes
  1. The invented duties of this subchapter are cumulative.
@@ -92,9 +93,11 @@ def us_spec(monkeypatch, cwd: Path) -> dict:
 
 
 def us_ctx(spec: dict, revision: str = "2026_rev_25") -> refresh.RunCtx:
-    year, number = revision.split("_rev_")
+    """The run context the usitc adapter gives: a Basic edition's REV_NUM is "basic" (usitc_native.latest_revision)."""
+    year, _, number = revision.partition("_rev_")
+    year, number = (year, int(number)) if number else (revision.removesuffix("_basic"), "basic")
     return refresh.build_ctx(spec, SimpleNamespace(
-        year=int(year), rev_num=int(number), rev_id=revision, effective_date="2026-12-21",
+        year=int(year), rev_num=number, rev_id=revision, effective_date="2026-12-21",
         effective_date_label="December 21, 2026", source_csv="hts.csv",
         source_json=f"hts_{year}_revision_{number}.json"))
 
@@ -122,6 +125,32 @@ def test_the_step_writes_a_schema_valid_file_and_its_manifest(tmp_path, offline)
     assert manifest["ch99_notes_sha256"] == hashlib.sha256(out.read_bytes()).hexdigest()
 
 
+def test_a_basic_edition_builds_like_any_revision(tmp_path, offline):
+    offline["2027_basic"] = chapter99("2027_basic")
+    assert offline["2027_basic"].startswith("Harmonized Tariff Schedule of the United States (2027)\n")
+    code, out, err = run_step(tmp_path, "2027_basic")
+    assert code == 0, err
+    assert out.name == "us_2027_basic.ch99_notes.json"
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert list(VALIDATOR.iter_errors(doc)) == []
+    assert (doc["revision"], doc["release"]) == ("2027_basic", "2027HTSBasic")
+    assert doc["source_url"] == "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=Chapter+99"
+    assert step.manifest_path(out).name == "us_2027_basic.ch99_notes.manifest.json"
+    assert json.loads(step.manifest_path(out).read_text())["notes"] == ["I-1", "III-1", "III-2"]
+
+
+def test_a_basic_edition_ships_under_its_own_name(tmp_path, monkeypatch):
+    spec = us_spec(monkeypatch, tmp_path)
+    ctx = us_ctx(spec, "2027_basic")
+    ctx.artifact("ch99_notes_json").parent.mkdir(parents=True)
+    ctx.artifact("ch99_notes_json").write_text("{}")
+    calls = []
+    monkeypatch.setattr(refresh, "run", lambda cmd, exit_code: calls.append(cmd))
+    refresh.do_ship(spec, ctx, SimpleNamespace(dry_run=True, rates_only=False))
+    also = [calls[0][i + 1] for i, arg in enumerate(calls[0]) if arg == "--also"]
+    assert "data/hts_notes/2027_basic/us_2027_basic.ch99_notes.json:server/data/hts/us_2027_basic.ch99_notes.json" in also
+
+
 def valid_doc() -> dict:
     return build_ch99_notes.build(
         [{"subchapter": "III", "number": "52", "text": "52. (a) An invented paragraph.\n    (b) Another."}],
@@ -130,7 +159,8 @@ def valid_doc() -> dict:
 
 @pytest.mark.parametrize("change", [
     lambda d: d.update(schema_version=2),
-    lambda d: d.update(revision="2026_basic"),
+    lambda d: d.update(revision="2027_rev_basic"),
+    lambda d: d.update(release="2027HTSBasicEdition"),
     lambda d: d.pop("source_sha256"),
     lambda d: d.update(source_sha256="B" * 64),
     lambda d: d.update(source_url="http://example.invalid/ch99"),
@@ -185,6 +215,16 @@ def test_the_previous_revision_is_ordered_by_year_and_number(tmp_path):
     assert previous("2026_rev_10") == "us_2026_rev_9.ch99_notes.manifest.json"
     assert previous("2026_rev_9") == "us_2025_rev_32.ch99_notes.manifest.json"
     assert previous("2025_rev_32") is None
+
+
+def test_the_previous_revision_across_a_year_boundary_counts_basic_as_revision_0(tmp_path):
+    for revision in ("2026_rev_24", "2027_basic", "2027_rev_1"):
+        write_manifest(tmp_path, revision, [])
+    assert step.revision_key("2026_rev_24") < step.revision_key("2027_basic") == (2027, 0) < step.revision_key("2027_rev_1")
+    previous = lambda revision: getattr(step.previous_manifest(tmp_path, revision), "name", None)  # noqa: E731
+    assert previous("2027_basic") == "us_2026_rev_24.ch99_notes.manifest.json"
+    assert previous("2027_rev_1") == "us_2027_basic.ch99_notes.manifest.json"
+    assert previous("2027_rev_2") == "us_2027_rev_1.ch99_notes.manifest.json"
 
 
 def test_the_drift_gate_reads_the_immediately_previous_revision(tmp_path, offline, capsys):
@@ -276,6 +316,19 @@ def test_a_crashed_chapter99_step_leaves_no_file_to_ship(tmp_path, monkeypatch):
     assert refresh.build_chapter99_notes(ctx) is False
     assert not out.exists()
     assert "invented crash mid-write" in ctx["incomplete"]["ch99_notes_json"]
+
+
+def test_a_failed_basic_run_prints_its_own_resume_commands(tmp_path, monkeypatch):
+    spec = us_spec(monkeypatch, tmp_path)
+    ctx = us_ctx(spec, "2027_basic")
+    fail = tmp_path / "fail.py"
+    fail.write_text('raise SystemExit("ERROR: chapter 99 notes of 2027_basic: an invented failure")\n')
+    monkeypatch.setattr(refresh, "CH99_NOTES_STEP", fail)
+    assert refresh.build_chapter99_notes(ctx) is False
+    said = ctx["incomplete"]["ch99_notes_json"]
+    rerun = "python3 scripts/hts_automation/refresh.py -j US --revision 2027_basic --skip-scrape"
+    assert f"`{rerun} --until notes`" in said and f"`{rerun} --only ship`" in said
+    assert "without us_2027_basic.ch99_notes.json" in said
 
 
 def test_a_chapter99_step_that_runs_too_long_is_stopped_and_alarmed(tmp_path, monkeypatch):
