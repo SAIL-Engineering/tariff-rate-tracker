@@ -151,12 +151,14 @@ def _history_editions(workdir: str, history_dir: str) -> tuple[set[str], str | N
     shown = f"{history_dir.rstrip('/')}/manifest.json"
     try:
         with open(os.path.join(workdir, shown), encoding="utf-8") as fh:
-            revisions = json.load(fh).get("revisions")
-        if not isinstance(revisions, dict):
-            return set(), f"{shown} lists no revisions"
-        return set(revisions), None
+            manifest = json.load(fh)
     except (OSError, ValueError) as exc:
         return set(), f"{shown} is not readable ({type(exc).__name__})"
+    # Any other shape (a list, a string, revisions that are not an object) holds nothing: every US file is kept.
+    revisions = manifest.get("revisions") if isinstance(manifest, dict) else None
+    if not isinstance(revisions, dict):
+        return set(), f"{shown} lists no revisions"
+    return set(revisions), None
 
 
 def _git_quiet(cmd: list[str], cwd: str) -> None:

@@ -103,8 +103,11 @@ def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=Tru
             seen["changes"] = {tuple(line.split("\t")) for line in git("show", "--no-renames", "--name-status", "--format=", "HEAD").splitlines() if line}
             where = history_dir or f"{D}/history"
             seen["files"] |= set(git("ls-files", where).split())
-            seen["manifest"] = json.loads(git("show", f"HEAD:{where}/manifest.json") or "null") \
-                if f"{where}/manifest.json" in seen["files"] else None
+            try:
+                seen["manifest"] = json.loads(git("show", f"HEAD:{where}/manifest.json") or "null") \
+                    if f"{where}/manifest.json" in seen["files"] else None
+            except ValueError:
+                seen["manifest"] = None
             seen["dirty"] = git("status", "--porcelain", "--", where)
         return out
 
@@ -222,6 +225,22 @@ def test_without_a_history_manifest_no_us_export_is_pruned(git_env, monkeypatch)
     [alarm] = seen["alarms"]
     assert alarm["key"] == "hts_history_prune" and "2026_rev_21, 2026_rev_22" in alarm["message"]
     assert "manifest.json is not readable" in alarm["message"]
+
+
+@pytest.mark.parametrize("manifest", ["[]", '"revisions"', '{"revisions": ["2026_rev_21"]}', "{"],
+                         ids=["list", "string", "revisions-a-list", "truncated"])
+def test_a_malformed_manifest_keeps_every_us_file_and_raises_the_alarm(git_env, monkeypatch, manifest):
+    sail = stand_in(git_env, exports=(21, 22, 23, 24), held=None, script=False)
+    (sail / D / "history").mkdir()
+    (sail / D / "history" / "manifest.json").write_text(manifest)
+    subprocess.run(["git", "add", "-A"], cwd=sail, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "bad"],
+                   cwd=sail, check=True)
+    seen = ship(monkeypatch, git_env, sail, history=False)
+    assert seen["changes"] == {("A", f"{D}/hts_2026_revision_25.json"), ("A", f"{D}/us_2026_rev_25.codes.json")}
+    [alarm] = seen["alarms"]
+    assert alarm["key"] == "hts_history_prune" and "2026_rev_21, 2026_rev_22" in alarm["message"]
+    assert "history/manifest.json" in alarm["message"]
 
 
 @pytest.mark.parametrize("held, pruned", [(["2027_basic"], True), (["2027_rev_0"], False)], ids=["held-as-basic", "not-held"])
