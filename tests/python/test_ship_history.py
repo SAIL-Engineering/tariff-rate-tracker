@@ -34,7 +34,7 @@ STUB = textwrap.dedent("""\
         fh.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": dict(os.environ),
                              "isolated": sys.flags.isolated, "home_exists": os.path.isdir(os.environ.get("HOME", ""))}) + "\\n")
     edition = re.sub(r"_rev_0$", "_basic", args["--edition"])
-    history = "server/data/hts/history"
+    history = args.get("--history-dir", "server/data/hts/history")
     manifest = json.load(open(f"{history}/manifest.json"))
     open(f"{history}/{edition}.json.gz", "wb").write(b"invented snapshot")
     manifest["revisions"][edition] = {"effective_date": args["--effective-date"], "file": f"{edition}.json.gz"}
@@ -57,7 +57,8 @@ def git_env(tmp_path, monkeypatch):
     return tmp_path
 
 
-def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True, extra=(), mode="append") -> Path:
+def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True, extra=(), mode="append",
+             history=f"{D}/history") -> Path:
     """A SAIL GTX production branch: full US exports and node maps, its history manifest, its append script."""
     sail = root / "sail"
     hts = sail / D
@@ -68,8 +69,8 @@ def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True
     for name in extra:
         (hts / name).write_text("{}\n")
     if held is not None:
-        (hts / "history").mkdir()
-        (hts / "history" / "manifest.json").write_text(
+        (sail / history).mkdir(parents=True)
+        (sail / history / "manifest.json").write_text(
             json.dumps({"revisions": {e if "_" in str(e) else f"2026_rev_{e}": {} for e in held}}))
     if script:
         (sail / SCRIPT).parent.mkdir(parents=True)
@@ -80,7 +81,8 @@ def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True
     return sail
 
 
-def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=True, record=True, keep=3) -> dict:
+def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=True, record=True, keep=3,
+         history_dir=None) -> dict:
     """sail_gtx_commit.main() ships Rev <revision> into the stand-in; what its commit held, and the alarms."""
     built = root / "built"
     built.mkdir(exist_ok=True)
@@ -99,9 +101,11 @@ def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=Tru
             git = lambda *a: subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True).stdout
             seen["files"] = set(git("ls-files", D).split())
             seen["changes"] = {tuple(line.split("\t")) for line in git("show", "--no-renames", "--name-status", "--format=", "HEAD").splitlines() if line}
-            seen["manifest"] = json.loads(git("show", f"HEAD:{D}/history/manifest.json") or "null") \
-                if f"{D}/history/manifest.json" in seen["files"] else None
-            seen["dirty"] = git("status", "--porcelain", "--", f"{D}/history")
+            where = history_dir or f"{D}/history"
+            seen["files"] |= set(git("ls-files", where).split())
+            seen["manifest"] = json.loads(git("show", f"HEAD:{where}/manifest.json") or "null") \
+                if f"{where}/manifest.json" in seen["files"] else None
+            seen["dirty"] = git("status", "--porcelain", "--", where)
         return out
 
     monkeypatch.setattr(sgc, "_run", local_run)
@@ -114,6 +118,8 @@ def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=Tru
         argv += ["--history-script", SCRIPT, "--history-edition", f"2026_rev_{revision}",
                  "--history-effective-date", "2026-12-21", "--history-export", f"{D}/hts_2026_revision_{revision}.json",
                  "--history-source-record", str(built / f"hts_2026_rev_{revision}.json.source.json")]
+    if history_dir:
+        argv += ["--history-dir", history_dir]
     monkeypatch.setattr(sys, "argv", argv)
     sgc.main()
     seen["alarms"] = [json.loads(line) for line in alarms.read_text().splitlines()] if alarms.exists() else []
@@ -156,6 +162,22 @@ def test_the_append_script_sees_none_of_the_ships_secrets(git_env, monkeypatch):
     assert call["isolated"] == 1
     assert not any("invented-" in value for value in call["env"].values())
     assert "2026_rev_25" in seen["manifest"]["revisions"] and seen["alarms"] == []
+
+
+def test_one_history_dir_for_the_script_the_commit_and_the_prune_guard(git_env, monkeypatch):
+    # The history lives elsewhere than the default: the script writes there, the commit takes it from there, and the
+    # prune guard reads that manifest (the default path does not exist, so reading it would keep Rev 22 and alarm).
+    other = "server/data/other-history"
+    sail = stand_in(git_env, history=other)
+    seen = ship(monkeypatch, git_env, sail, history_dir=other)
+    [call] = seen["stub"]
+    assert call["argv"][call["argv"].index("--history-dir") + 1] == other
+    assert seen["changes"] == {
+        ("A", f"{D}/hts_2026_revision_25.json"), ("A", f"{D}/us_2026_rev_25.codes.json"),
+        ("A", f"{other}/2026_rev_25.json.gz"), ("M", f"{other}/manifest.json"),
+        ("D", f"{D}/hts_2026_revision_22.json"), ("D", f"{D}/us_2026_rev_22.codes.json")}
+    assert seen["alarms"] == [] and seen["dirty"] == ""
+    assert not (sail / D / "history").exists()
 
 
 def test_a_history_failure_discards_its_output_alarms_and_still_ships(git_env, monkeypatch):

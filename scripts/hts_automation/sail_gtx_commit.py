@@ -141,17 +141,22 @@ def _history_edition(year: int, number: int) -> str:
     return f"{year}_basic" if number == 0 else f"{year}_rev_{number}"
 
 
-def _history_editions(abs_dir: str) -> tuple[set[str], str | None]:
-    """The editions SAIL GTX's offline HTS history holds (<dir>/history/manifest.json), and why none when unreadable."""
-    path = os.path.join(abs_dir, "history", "manifest.json")
+# SAIL GTX's offline HTS history in the clone (--history-dir): the append script writes it, the prune guard reads it.
+HISTORY_DIR = "server/data/hts/history"
+
+
+def _history_editions(workdir: str, history_dir: str) -> tuple[set[str], str | None]:
+    """The editions SAIL GTX's offline HTS history holds (<history_dir>/manifest.json in the clone), and why none when
+    unreadable."""
+    shown = f"{history_dir.rstrip('/')}/manifest.json"
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(os.path.join(workdir, shown), encoding="utf-8") as fh:
             revisions = json.load(fh).get("revisions")
         if not isinstance(revisions, dict):
-            return set(), f"{path} lists no revisions"
+            return set(), f"{shown} lists no revisions"
         return set(revisions), None
     except (OSError, ValueError) as exc:
-        return set(), f"{os.path.basename(os.path.dirname(path))}/manifest.json is not readable ({type(exc).__name__})"
+        return set(), f"{shown} is not readable ({type(exc).__name__})"
 
 
 def _git_quiet(cmd: list[str], cwd: str) -> None:
@@ -181,7 +186,8 @@ def _extend_history(workdir: str, args) -> list[str]:
     # -I: isolated (no PYTHON* variables, no user site, the script's own folder not put on sys.path; the append script
     # adds its folder itself). -B: no bytecode written into the clone.
     cmd = [sys.executable, "-I", "-B", script, "--edition", args.history_edition,
-           "--effective-date", args.history_effective_date, "--export", args.history_export]
+           "--effective-date", args.history_effective_date, "--export", args.history_export,
+           "--history-dir", args.history_dir]
     if args.history_source_record and os.path.isfile(args.history_source_record):
         cmd += ["--source-record", os.path.abspath(args.history_source_record)]
     else:
@@ -235,7 +241,7 @@ def _extend_history(workdir: str, args) -> list[str]:
     return []
 
 
-def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list[str]:
+def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int, history_dir: str = HISTORY_DIR) -> list[str]:
     """Delete all but the `keep` most recent revision datasets in each directory
     touched by this commit, staging the deletions so they land atomically with
     the new file.
@@ -245,8 +251,8 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
     pruned: no pattern here matches them.
 
     A full US export (hts_Y_revision_N.json) or US node map (us_Y_rev_N.codes.json)
-    is pruned only when SAIL GTX's offline HTS history (<dir>/history/manifest.json)
-    holds its edition. Otherwise it stays, and the alarm says which and why: once
+    is pruned only when SAIL GTX's offline HTS history (<history_dir>/manifest.json,
+    the --history-dir the append script writes) holds its edition. Otherwise it stays, and the alarm says which and why: once
     deleted, that revision would be gone from SAIL GTX."""
     removed: list[str] = []
     for directory in sorted({os.path.dirname(d) for d in dest_paths if os.path.dirname(d)}):
@@ -301,7 +307,7 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
             for (year, number), name in group[keep:]:
                 rel = f"{directory}/{name}"
                 if guarded:
-                    held = held or _history_editions(abs_dir)
+                    held = held or _history_editions(workdir, history_dir)
                     edition = _history_edition(year, number)
                     if edition not in held[0]:
                         kept.append((rel, edition))
@@ -313,7 +319,7 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
                 print(f"pruned: {rel}")
         if kept:
             editions = sorted({e for _, e in kept})
-            why = held[1] if held and held[1] else f"{directory}/history/manifest.json does not list them"
+            why = held[1] if held and held[1] else f"{history_dir.rstrip('/')}/manifest.json does not list them"
             _alarm("hts_history_prune", (
                 f"Kept {len(kept)} US file(s) the prune would have deleted ({', '.join(r for r, _ in kept)}): SAIL GTX's "
                 f"offline HTS history does not hold {', '.join(editions)} ({why}). Deleting them would remove those "
@@ -363,8 +369,9 @@ def main() -> None:
                    help="The shipped export, relative to the clone")
     p.add_argument("--history-source-record", default=None, metavar="PATH",
                    help="Local retrieval record of the export (<file>.source.json); skipped when absent")
-    p.add_argument("--history-dir", default="server/data/hts/history", metavar="PATH",
-                   help="The history directory in the clone (staged when the script changes it)")
+    p.add_argument("--history-dir", default=HISTORY_DIR, metavar="PATH",
+                   help="The history directory in the clone: passed to the script, staged when it changes, and "
+                        "read by the prune guard")
     p.add_argument("--alarm-file", default=None, metavar="PATH",
                    help="Append each alarm as a JSON line here for the caller (refresh.py)")
     p.add_argument("--dry-run", action="store_true",
@@ -460,7 +467,7 @@ def main() -> None:
             # prune_keep a silent no-op for jurisdictions that ship only
             # node indexes / datasets / duty rates via --also.
             all_dests = list(args.dest_paths) + [d for _, d in extra_pairs]
-            changed.extend(_prune_old_revisions(workdir, all_dests, args.prune_keep))
+            changed.extend(_prune_old_revisions(workdir, all_dests, args.prune_keep, args.history_dir))
 
         if not changed:
             print("no-op: all destinations already match source; nothing to commit")
