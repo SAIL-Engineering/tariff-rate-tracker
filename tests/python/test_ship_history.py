@@ -36,6 +36,9 @@ STUB = textwrap.dedent("""\
     edition = re.sub(r"_rev_0$", "_basic", args["--edition"])
     history = args.get("--history-dir", "server/data/hts/history")
     manifest = json.load(open(f"{history}/manifest.json"))
+    if @MODE@ == "conflict" and edition in manifest["revisions"]:
+        sys.stderr.write(f"ERROR: {edition}: the history holds it with another effective date. Nothing was rewritten.\\n")
+        sys.exit(3)
     open(f"{history}/{edition}.json.gz", "wb").write(b"invented snapshot")
     manifest["revisions"][edition] = {"effective_date": args["--effective-date"], "file": f"{edition}.json.gz"}
     json.dump(manifest, open(f"{history}/manifest.json", "w"))
@@ -282,6 +285,20 @@ def test_a_history_failure_discards_its_output_alarms_and_still_ships(git_env, m
     assert alarm["key"] == "hts_history"
     assert "2026_rev_25" in alarm["message"] and "invented failure while writing the manifest" in alarm["message"]
     assert "append-hts-history.py --catch-up" in alarm["message"]
+
+
+def test_an_edition_the_history_already_holds_otherwise_is_not_called_shipped_without_it(git_env, monkeypatch):
+    # Rev 24 shipped again with a corrected date: the history keeps what it holds, and the alarm says so, with the
+    # manual correction; the ship never passes --correct-date itself.
+    sail = stand_in(git_env, mode="conflict")
+    seen = ship(monkeypatch, git_env, sail, revision=24)
+    [call] = seen["stub"]
+    assert "--correct-date" not in call["argv"]
+    [alarm] = seen["alarms"]
+    assert alarm["key"] == "hts_history"
+    assert "already holds it" in alarm["message"] and "shipped without it" not in alarm["message"]
+    assert (f"append-hts-history.py --edition 2026_rev_24 --effective-date 2026-12-21 --export "
+            f"{D}/hts_2026_revision_24.json --correct-date") in alarm["message"]
 
 
 def test_a_missing_script_is_skipped_and_the_prune_still_keeps_what_the_history_lacks(git_env, monkeypatch, capsys):

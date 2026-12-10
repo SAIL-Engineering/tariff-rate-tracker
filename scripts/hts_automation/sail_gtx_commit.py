@@ -312,8 +312,8 @@ def _extend_history(workdir: str, args) -> list[str]:
             print(f"history: no retrieval record for the export ({record or 'none given'}); "
                   f"the snapshot records the export's own hash and a null retrieval time", flush=True)
             record = None
-        _, problem = _append_edition(workdir, args, env, args.history_edition, args.history_effective_date,
-                                     args.history_export, os.path.abspath(record) if record else None)
+        code, problem = _append_edition(workdir, args, env, args.history_edition, args.history_effective_date,
+                                        args.history_export, os.path.abspath(record) if record else None)
     finally:
         shutil.rmtree(home, ignore_errors=True)
     if unreadable:
@@ -330,7 +330,18 @@ def _extend_history(workdir: str, args) -> list[str]:
             f"`python3 scripts/pea/append-hts-history.py --edition <edition> --effective-date <date> "
             f"--export <tariff-rate-tracker>/{archive_dir}/hts_<edition>.json "
             f"--source-record <tariff-rate-tracker>/{archive_dir}/hts_<edition>.json.source.json`."))
-    if problem:
+    if problem and code == 3:
+        # The script's conflict exit: the history already holds this edition, with other rows or another date. It is
+        # not missing from SAIL GTX; it is held as it was, and only a person rewrites it.
+        _alarm("hts_history", (
+            f"{args.history_edition}: SAIL GTX's offline HTS history already holds it, with other rows or another "
+            f"effective date than this ship's {args.history_effective_date} ({problem[:300]}). Nothing was rewritten: "
+            f"the history keeps the edition as it holds it, and the prune treats it as held. If "
+            f"config/revision_dates.csv corrected its date, correct it by hand in SAIL GTX: `python3 "
+            f"scripts/pea/append-hts-history.py --edition {args.history_edition} --effective-date "
+            f"{args.history_effective_date} --export {args.history_export} --correct-date`. Other rows mean USITC "
+            f"changed a published edition: review it before anything is rewritten."))
+    elif problem:
         _alarm("hts_history", (
             f"{args.history_edition}: SAIL GTX's offline HTS history was not extended ({problem[:300]}). "
             f"The revision shipped without it: until the history holds it, SAIL GTX's HTS history test fails, its "
