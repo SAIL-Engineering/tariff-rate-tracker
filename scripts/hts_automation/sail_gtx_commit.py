@@ -161,6 +161,13 @@ def _history_editions(workdir: str, history_dir: str) -> tuple[set[str], str | N
     return set(revisions), None
 
 
+def _is_us_guarded(name: str) -> bool:
+    """A full US export (hts_Y_revision_N.json, us_Y_revision_N.json) or US node map (us_Y_rev_N.codes.json): the files
+    the prune keeps until the offline HTS history holds their edition."""
+    m = _REV_FILE_RE.match(name) or _CODES_FILE_RE.match(name)
+    return bool(_LEGACY_REV_FILE_RE.match(name) or (m and m.group(1) == "us"))
+
+
 def _git_quiet(cmd: list[str], cwd: str) -> None:
     """A clean-up git command whose failure must not stop the ship (nothing it touches is staged)."""
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -255,8 +262,11 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int, history
     A full US export (hts_Y_revision_N.json) or US node map (us_Y_rev_N.codes.json)
     is pruned only when SAIL GTX's offline HTS history (<history_dir>/manifest.json,
     the --history-dir the append script writes) holds its edition. Otherwise it stays, and the alarm says which and why: once
-    deleted, that revision would be gone from SAIL GTX."""
+    deleted, that revision would be gone from SAIL GTX. Only a ship of US files prunes
+    them: another jurisdiction's leg, whose files share the directory, leaves them to
+    the US leg and never raises the US alarm under its own name."""
     removed: list[str] = []
+    ships_us = any(_is_us_guarded(os.path.basename(d)) for d in dest_paths)
     for directory in sorted({os.path.dirname(d) for d in dest_paths if os.path.dirname(d)}):
         abs_dir = os.path.join(workdir, directory)
         if not os.path.isdir(abs_dir):
@@ -305,6 +315,8 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int, history
         held: tuple[set[str], str | None] | None = None
         kept: list[tuple[str, str]] = []
         for guarded, group in series:
+            if guarded and not ships_us:
+                continue
             group.sort(reverse=True)
             for (year, number), name in group[keep:]:
                 rel = f"{directory}/{name}"
@@ -323,7 +335,7 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int, history
             editions = sorted({e for _, e in kept})
             why = held[1] if held and held[1] else f"{history_dir.rstrip('/')}/manifest.json does not list them"
             _alarm("hts_history_prune", (
-                f"Kept {len(kept)} US file(s) the prune would have deleted ({', '.join(r for r, _ in kept)}): SAIL GTX's "
+                f"US: kept {len(kept)} file(s) the prune would have deleted ({', '.join(r for r, _ in kept)}): SAIL GTX's "
                 f"offline HTS history does not hold {', '.join(editions)} ({why}). Deleting them would remove those "
                 f"revisions from SAIL GTX. Append them (in SAIL GTX: `python3 scripts/pea/append-hts-history.py "
                 f"--catch-up --calendar <tariff-rate-tracker>/config/revision_dates.csv`); the next ship prunes them."))

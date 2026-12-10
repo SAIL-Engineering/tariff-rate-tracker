@@ -213,7 +213,7 @@ def test_a_missing_script_is_skipped_and_the_prune_still_keeps_what_the_history_
         ("D", f"{D}/ca_2026_revision_1.json"), ("D", f"{D}/ca_2026_revision_2.json")}
     assert {f"{D}/hts_2026_revision_22.json", f"{D}/us_2026_rev_22.codes.json"} <= seen["files"]
     [alarm] = seen["alarms"]
-    assert alarm["key"] == "hts_history_prune"
+    assert alarm["key"] == "hts_history_prune" and alarm["message"].startswith("US: kept 2 file(s)")
     assert "hts_2026_revision_22.json" in alarm["message"] and "us_2026_rev_22.codes.json" in alarm["message"]
     assert "does not hold 2026_rev_22" in alarm["message"]
 
@@ -225,6 +225,39 @@ def test_without_a_history_manifest_no_us_export_is_pruned(git_env, monkeypatch)
     [alarm] = seen["alarms"]
     assert alarm["key"] == "hts_history_prune" and "2026_rev_21, 2026_rev_22" in alarm["message"]
     assert "manifest.json is not readable" in alarm["message"]
+
+
+def test_another_jurisdictions_leg_leaves_the_us_files_alone_and_raises_no_us_alarm(git_env, monkeypatch):
+    # A CA leg ships into the same directory; the history lacks Rev 21 and 22. The CA series prunes as before; the US
+    # files are the US leg's to prune, under its guard and its own name.
+    sail = stand_in(git_env, exports=(21, 22, 23, 24), held=(23, 24), script=False,
+                    extra=[f"ca_2026_revision_{n}.json" for n in (1, 2, 3, 4, 5)])
+    built = git_env / "built"
+    built.mkdir()
+    (built / "ca_2026_revision_6.json").write_text("{}\n")
+    real_run = sgc._run
+    seen = {}
+
+    def local_run(cmd, cwd=None):
+        cmd = [sail.as_uri() if str(c).startswith("https://") else c for c in cmd]
+        out = real_run(cmd, cwd=cwd)
+        if cmd[:2] == ["git", "commit"]:
+            seen["changes"] = {tuple(line.split("\t")) for line in subprocess.run(
+                ["git", "show", "--no-renames", "--name-status", "--format=", "HEAD"], cwd=cwd,
+                capture_output=True, text=True, check=True).stdout.splitlines() if line}
+        return out
+
+    monkeypatch.setattr(sgc, "_run", local_run)
+    alarms = git_env / "alarms.jsonl"
+    monkeypatch.setattr(sys, "argv", [
+        "sail_gtx_commit.py", "--owner", "o", "--repo", "r", "--branch", "production",
+        "--source", str(built / "ca_2026_revision_6.json"), "--dest-path", f"{D}/ca_2026_revision_6.json",
+        "--prune-keep", "3", "--commit-message", "ca 6", "--alarm-file", str(alarms), "--dry-run"])
+    sgc.main()
+    assert seen["changes"] == {
+        ("A", f"{D}/ca_2026_revision_6.json"),
+        ("D", f"{D}/ca_2026_revision_1.json"), ("D", f"{D}/ca_2026_revision_2.json"), ("D", f"{D}/ca_2026_revision_3.json")}
+    assert not alarms.exists()
 
 
 @pytest.mark.parametrize("manifest", ["[]", '"revisions"', '{"revisions": ["2026_rev_21"]}', "{"],
@@ -257,7 +290,7 @@ def test_the_prune_reads_a_basic_editions_revision_0_files_as_yyyy_basic(tmp_pat
         subprocess.run(cmd, cwd=tmp_path, check=True)
     alarms = tmp_path / "alarms.jsonl"
     monkeypatch.setattr(sgc, "_ALARM_FILE", str(alarms))
-    removed = sgc._prune_old_revisions(str(tmp_path), [f"{D}/x.json"], keep=3)
+    removed = sgc._prune_old_revisions(str(tmp_path), [f"{D}/hts_2027_revision_3.json"], keep=3)
     basic = {f"{D}/hts_2027_revision_0.json", f"{D}/us_2027_rev_0.codes.json"}
     assert set(removed) == (basic if pruned else set())
     assert alarms.exists() != pruned
