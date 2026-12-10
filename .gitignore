@@ -15,6 +15,8 @@ scripts/hts_automation/.env.hts_automation
 # Data files (large)
 data/hts_archives/*.json
 data/hts_archives_csv/*.csv
+# Retrieval records written beside each downloaded export (data/hts_archives/*.json.source.json is matched above).
+data/hts_archives_csv/*.csv.source.json
 data/processed/
 data/timeseries/
 data/tpc/*.csv

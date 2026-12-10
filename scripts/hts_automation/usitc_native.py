@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as _dt
+import hashlib
 import json
 import re
 import sys
@@ -340,10 +341,22 @@ def _validate(path: Path, fmt: str) -> bool:
     return all(c in cols for c in ("HTS Number", "Description", "Indent"))
 
 
+def source_record_path(dest: Path) -> Path:
+    """The retrieval record written beside a downloaded file: <file>.source.json."""
+    return dest.with_name(dest.name + ".source.json")
+
+
 def download_hts_file(url: str, dest: Path, fmt: str,
                       min_size_mb: float = 1.0) -> bool:
+    """Download one export. A file that passes its checks gets a retrieval record beside it (source_record_path):
+    {url, retrieved_at, sha256, bytes}, the url being the one the bytes came from (the archive file, or the live
+    reststop export the caller falls back to). SAIL GTX's offline HTS history keeps that record with the revision it
+    ships. A rejected download leaves neither file nor record."""
     print(f"  Downloading: {url}\n  Destination: {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    record = source_record_path(dest)
+    # A record left by an earlier download must never describe these bytes.
+    record.unlink(missing_ok=True)
     try:
         # No custom User-Agent here: the www.usitc.gov static host's WAF
         # allows stock tool UAs (python-urllib, curl, libcurl) but 403s
@@ -356,6 +369,7 @@ def download_hts_file(url: str, dest: Path, fmt: str,
         print(f"  Download failed: {exc}")
         dest.unlink(missing_ok=True)
         return False
+    retrieved_at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     size_mb = dest.stat().st_size / (1024 * 1024)
     print(f"  File size: {size_mb:.1f} MB")
     # A rejected file must not stay on disk: download_missing() treats any
@@ -369,6 +383,10 @@ def download_hts_file(url: str, dest: Path, fmt: str,
         print(f"  WARNING: structural validation failed for {dest}")
         dest.unlink(missing_ok=True)
         return False
+    data = dest.read_bytes()
+    record.write_text(json.dumps({"url": url, "retrieved_at": retrieved_at,
+                                  "sha256": hashlib.sha256(data).hexdigest(),
+                                  "bytes": len(data)}, indent=1) + "\n", encoding="utf-8")
     print("  Success!")
     return True
 

@@ -110,6 +110,61 @@ def test_download_accepts_quoted_header_with_bom(tmp_path, monkeypatch):
     assert dest.exists()
 
 
+# ─── retrieval records (SAIL GTX's offline HTS history keeps them) ───
+
+def _record(dest: Path) -> dict:
+    import json
+    return json.loads(u.source_record_path(dest).read_text(encoding="utf-8"))
+
+
+def test_a_download_writes_its_retrieval_record_beside_the_file(tmp_path, monkeypatch):
+    import hashlib
+    import re
+    dest = tmp_path / "hts_2026_rev_99.json"
+    body = b'[{"htsno": "0101", "description": "invented"}]'
+    _serve(monkeypatch, body)
+    url = "https://www.usitc.gov/sites/default/files/tata/hts/hts_2026_revision_99_json.json"
+    assert u.download_hts_file(url, dest, "json", min_size_mb=0) is True
+    assert u.source_record_path(dest).name == "hts_2026_rev_99.json.source.json"
+    record = _record(dest)
+    assert record == {"url": url, "retrieved_at": record["retrieved_at"],
+                      "sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", record["retrieved_at"])
+
+
+def test_a_rejected_download_leaves_no_record_and_drops_an_earlier_one(tmp_path, monkeypatch):
+    dest = tmp_path / "hts_2026_rev_99.json"
+    u.source_record_path(dest).write_text('{"url": "left by an earlier download"}')
+    _serve(monkeypatch, b"<html>error page</html>")
+    assert u.download_hts_file("https://example.invalid/x.json", dest, "json", min_size_mb=0) is False
+    assert not dest.exists() and not u.source_record_path(dest).exists()
+
+
+def test_the_reststop_fallback_records_the_address_it_used(tmp_path, monkeypatch):
+    """Before USITC posts the archive file, download_missing falls back to the live export of the current release;
+    the record names that address, not the archive file that failed."""
+    csv_path = tmp_path / "revision_dates.csv"
+    csv_path.write_text(",".join(u.FIELDS) + "\n2026_rev_99,2026-12-21" + ",NA" * (len(u.FIELDS) - 2) + "\n")
+    monkeypatch.setattr(u, "CSV_PATH", csv_path)
+    monkeypatch.setattr(u, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(u, "FILE_URLS_PATH", tmp_path / "no-overrides.csv")
+    monkeypatch.setattr(u, "release_is_current", lambda revision, releases=None: True)
+    monkeypatch.setattr(u.time, "sleep", lambda s: None)
+    body = b"[" + b" " * (1 << 20) + b"]"   # past the 1 MB floor
+
+    def urlopen(url, timeout=300):
+        if url != u.CURRENT_EXPORT_URL:
+            raise OSError("HTTP Error 404: Not Found")
+        return _FakeResponse(body)
+
+    monkeypatch.setattr(u.urllib.request, "urlopen", urlopen)
+    results = u.download_missing(("json",), year=2026)
+    assert results == [("2026_rev_99", "json", "downloaded")]
+    dest = u.build_local_path("2026_rev_99", "json")
+    assert dest.read_bytes() == body
+    assert _record(dest)["url"] == u.CURRENT_EXPORT_URL and _record(dest)["bytes"] == len(body)
+
+
 # ─── CSV merge + rewrite fidelity ────────────────────────────────────
 
 HEADER = ",".join(u.FIELDS)
