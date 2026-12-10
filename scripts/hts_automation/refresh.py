@@ -694,6 +694,12 @@ def history_ship_args(ship: dict, ctx: RunCtx, dest_ctx: RunCtx) -> list[str]:
     record = render(history["source_record"], ctx) if history.get("source_record") else ""
     if record:
         args += ["--history-source-record", record]
+    # The revisions published between the history's newest edition and this one, which no ship carried, go in first
+    # from the archive files acquire downloaded (every dated revision of the year) and their retrieval records.
+    if history.get("calendar"):
+        args += ["--history-calendar", history["calendar"]]
+    if history.get("archive_dir"):
+        args += ["--history-archive-dir", history["archive_dir"]]
     return args
 
 

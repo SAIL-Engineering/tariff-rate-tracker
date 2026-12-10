@@ -42,11 +42,15 @@ Vercel on every deploy.
 accumulate in each destination directory.
 
 The offline HTS history (--history-*): after copying the files and before
-pruning, SAIL GTX's own scripts/pea/append-hts-history.py runs in the clone and
-adds the shipped US export to server/data/hts/history, in the same commit. Its
-absence skips the step with a log line; its failure discards whatever it left in
-the clone, raises the alarm (--alarm-file, which refresh.py turns into
-record_incomplete) and the ship goes on. Pruning never deletes a full US export
+pruning, SAIL GTX's own scripts/pea/append-hts-history.py runs in the clone, with
+none of this run's environment, and adds the shipped US export to
+server/data/hts/history, in the same commit. First, oldest first, it adds each US
+revision the calendar dates after the history's newest edition that no ship
+carried (the nightly gate ships only the newest), from the tracker's downloaded
+archive file and its retrieval record. Its absence skips the step with a log
+line; a failure discards what that edition left in the clone, raises the alarm
+(--alarm-file, which refresh.py turns into record_incomplete) and the ship goes
+on, as it does when a skipped revision has no archive file. Pruning never deletes a full US export
 or node map whose edition that history's manifest does not hold: the file stays
 and the alarm is raised, so a revision is never lost from SAIL GTX.
 """
@@ -54,6 +58,7 @@ and the alarm is raised, so a revision is never lost from SAIL GTX.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -182,71 +187,162 @@ def _appender_env(home: str) -> dict[str, str]:
     return {"PATH": os.environ.get("PATH") or os.defpath, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "HOME": home}
 
 
-def _extend_history(workdir: str, args) -> list[str]:
-    """Run SAIL GTX's append script in the clone for the shipped US export; the history paths to commit.
+def _edition_key(edition: str) -> tuple[int, int] | None:
+    """Where an edition (YYYY_basic, YYYY_rev_N; YYYY_rev_0 is the Basic edition) falls in edition order; None for any
+    other name."""
+    m = re.fullmatch(r"(\d{4})_(?:basic|rev_(\d+))", (edition or "").strip())
+    return (int(m.group(1)), int(m.group(2) or 0)) if m else None
 
-    Absent script: skipped with a log line. Any failure: the history directory is put back as the clone had it,
-    nothing of it is staged, the alarm is raised, and the ship goes on."""
+
+def _unshipped_editions(workdir: str, args) -> tuple[list[tuple[str, str | None, str | None]], str | None]:
+    """The US editions the calendar (--history-calendar, the tracker's config/revision_dates.csv) lists after the
+    history's newest edition and before this one, oldest first: revisions upstream published that no ship carried
+    (the nightly gate ships only the newest). Each comes with its effective date and why it cannot be appended (None
+    when it can); the second value says why the calendar could not be read."""
+    this = _edition_key(args.history_edition)
+    held, unreadable = _history_editions(workdir, args.history_dir)
+    keys = [k for k in map(_edition_key, held) if k]
+    if unreadable or this is None or not keys:
+        return [], None  # the append of this revision raises what is wrong with the history
+    newest = max(keys)
+    try:
+        with open(args.history_calendar, newline="", encoding="utf-8-sig") as fh:
+            rows = list(csv.DictReader(fh))
+    except (OSError, csv.Error, UnicodeDecodeError) as exc:
+        return [], f"{args.history_calendar} is not readable ({type(exc).__name__})"
+    found: dict[tuple[int, int], tuple[str, str | None, str | None]] = {}
+    for row in rows:
+        edition = (row.get("revision") or "").strip()
+        key = _edition_key(edition)
+        if key is None or not newest < key < this:
+            continue
+        date = (row.get("effective_date") or "").strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            found[key] = (edition, None, "revision_dates.csv gives it no effective date")
+        elif (row.get("needs_review") or "").strip().upper() == "TRUE":
+            found[key] = (edition, date, "its date in revision_dates.csv still needs review")
+        else:
+            found[key] = (edition, date, None)
+    return [found[k] for k in sorted(found)], None
+
+
+def _archive_file(archive_dir: str, edition: str) -> str:
+    """The tracker's download of an edition, as usitc_native.build_local_path names it: <dir>/hts_<edition>.json."""
+    return os.path.join(archive_dir, f"hts_{edition}.json")
+
+
+def _stage_history(workdir: str, history: str) -> str | None:
+    """Stage the history as an append left it, so a later failure goes back only this far; why not, when git refuses."""
+    added = subprocess.run(["git", "add", "--", history], cwd=workdir, capture_output=True, text=True)
+    return None if added.returncode == 0 else f"git add failed: {_redact(added.stderr.strip())}"
+
+
+def _discard_history(workdir: str, history: str) -> None:
+    """Drop what a failed append left: the history's files back as last staged, the files it added removed."""
+    tracked = subprocess.run(["git", "ls-files", "--", history], cwd=workdir, capture_output=True, text=True)
+    if tracked.stdout.strip():
+        _git_quiet(["git", "checkout", "--", history], workdir)
+    _git_quiet(["git", "clean", "-fdq", "--", history], workdir)
+
+
+def _append_edition(workdir: str, args, env: dict[str, str], edition: str, effective_date: str, export: str,
+                    record: str | None) -> tuple[int | None, str | None]:
+    """Run the append script in the clone for one edition and stage what it wrote: (exit code, why it did not go in),
+    (0, None) when it did. Its output is discarded when it did not."""
     script = os.path.join(workdir, args.history_script)
-    if not os.path.isfile(script):
-        print(f"history: {args.history_script} is not in the SAIL GTX clone; "
-              f"the offline HTS history is not extended this ship", flush=True)
-        return []
     # -I: isolated (no PYTHON* variables, no user site, the script's own folder not put on sys.path; the append script
     # adds its folder itself). -B: no bytecode written into the clone.
-    cmd = [sys.executable, "-I", "-B", script, "--edition", args.history_edition,
-           "--effective-date", args.history_effective_date, "--export", args.history_export,
-           "--history-dir", args.history_dir]
-    if args.history_source_record and os.path.isfile(args.history_source_record):
-        cmd += ["--source-record", os.path.abspath(args.history_source_record)]
-    else:
-        print(f"history: no retrieval record for the export ({args.history_source_record or 'none given'}); "
-              f"the snapshot records the export's own hash and a null retrieval time", flush=True)
+    cmd = [sys.executable, "-I", "-B", script, "--edition", edition, "--effective-date", effective_date,
+           "--export", export, "--history-dir", args.history_dir]
+    if record:
+        cmd += ["--source-record", record]
     print(f"$ {_redact(' '.join(cmd))}", flush=True)
-    problem = None
-    home = tempfile.mkdtemp(prefix="sail-history-home-")
+    code, problem = None, None
     try:
-        r = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=600, env=_appender_env(home))
+        r = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=600, env=env)
+        code = r.returncode
         if r.stdout:
             print(_redact(r.stdout), end="", flush=True)
         if r.returncode != 0:
             said = [line.strip() for line in (r.stderr or "").splitlines() if line.strip()]
             sys.stderr.write(_redact(r.stderr or ""))
-            problem = said[-1] if said else f"exit {r.returncode}"
+            problem = _redact(said[-1]) if said else f"exit {r.returncode}"
     except subprocess.TimeoutExpired as exc:
         problem = f"it ran past {exc.timeout:g} seconds and was stopped"
     except Exception as exc:  # noqa: BLE001 - the isolation boundary: nothing here may stop the ship
         problem = f"{type(exc).__name__}: {exc}"
+    problem = problem or _stage_history(workdir, args.history_dir)
+    if problem:
+        _discard_history(workdir, args.history_dir)
+    return code, problem
+
+
+def _extend_history(workdir: str, args) -> list[str]:
+    """Run SAIL GTX's append script in the clone, oldest first: for each US revision published after the history's
+    newest edition that no ship carried, from the tracker's archive file and its retrieval record (nothing is
+    downloaded here), then for the shipped export. Returns the history paths to commit.
+
+    Absent script: skipped with a log line. Each edition goes in whole or not at all: a failed append's output is
+    discarded and the editions before it stay. An edition that does not go in raises the alarm; the ship goes on."""
+    script = os.path.join(workdir, args.history_script)
+    if not os.path.isfile(script):
+        print(f"history: {args.history_script} is not in the SAIL GTX clone; "
+              f"the offline HTS history is not extended this ship", flush=True)
+        return []
+    history = args.history_dir
+    unshipped, unreadable = _unshipped_editions(workdir, args) if args.history_calendar else ([], None)
+    gaps: list[str] = []
+    home = tempfile.mkdtemp(prefix="sail-history-home-")
+    try:
+        env = _appender_env(home)
+        for edition, date, why in unshipped:
+            archive = _archive_file(args.history_archive_dir or "", edition)
+            if why is None and not (args.history_archive_dir and os.path.isfile(archive)):
+                why = f"no archive file {archive}" if args.history_archive_dir else "no archive folder was given"
+            if why is None:
+                print(f"history: {edition} was published after the history's newest edition and never shipped; "
+                      f"appending it from {archive}", flush=True)
+                record = archive + ".source.json"
+                _, why = _append_edition(workdir, args, env, edition, date, os.path.abspath(archive),
+                                         os.path.abspath(record) if os.path.isfile(record) else None)
+            if why:
+                gaps.append(f"{edition} ({date or 'undated'}): {why[:200]}")
+        record = args.history_source_record
+        if not (record and os.path.isfile(record)):
+            print(f"history: no retrieval record for the export ({record or 'none given'}); "
+                  f"the snapshot records the export's own hash and a null retrieval time", flush=True)
+            record = None
+        _, problem = _append_edition(workdir, args, env, args.history_edition, args.history_effective_date,
+                                     args.history_export, os.path.abspath(record) if record else None)
     finally:
         shutil.rmtree(home, ignore_errors=True)
-    history = args.history_dir
+    if unreadable:
+        _alarm("hts_history_gap", (
+            f"US {args.history_edition}: the revisions published since SAIL GTX's offline HTS history's newest edition "
+            f"were not looked for: {unreadable}."))
+    if gaps:
+        archive_dir = args.history_archive_dir or "data/hts_archives"
+        _alarm("hts_history_gap", (
+            f"US {args.history_edition}: SAIL GTX's offline HTS history lacks {len(gaps)} revision(s) published after "
+            f"its newest edition that no ship carried: {'; '.join(gaps)}. Until each is added, the audit reads entries "
+            f"dated in its window under the revision before it. To add one: in the tariff-rate tracker, "
+            f"`python3 scripts/hts_automation/usitc_native.py download --year <year>`; then in SAIL GTX, "
+            f"`python3 scripts/pea/append-hts-history.py --edition <edition> --effective-date <date> "
+            f"--export <tariff-rate-tracker>/{archive_dir}/hts_<edition>.json "
+            f"--source-record <tariff-rate-tracker>/{archive_dir}/hts_<edition>.json.source.json`."))
+    if problem:
+        _alarm("hts_history", (
+            f"{args.history_edition}: SAIL GTX's offline HTS history was not extended ({problem[:300]}). "
+            f"The revision shipped without it: until the history holds it, SAIL GTX's HTS history test fails, its "
+            f"invoice tariff column fill reads entries dated from {args.history_effective_date} under the revision "
+            f"before it, and a later ship keeps the export rather than prune it. Once the cause is fixed, re-run the "
+            f"ship, or in SAIL GTX run `python3 scripts/pea/append-hts-history.py --catch-up --calendar "
+            f"<tariff-rate-tracker>/config/revision_dates.csv`."))
+    staged = subprocess.run(["git", "diff", "--cached", "--quiet", "--", history], cwd=workdir)
+    if staged.returncode == 1:
+        return [history]
     if problem is None:
-        status = subprocess.run(["git", "status", "--porcelain", "--", history], cwd=workdir,
-                                capture_output=True, text=True)
-        if status.returncode == 0 and not status.stdout.strip():
-            print(f"history: {history} already holds {args.history_edition}; nothing to commit", flush=True)
-            return []
-        if status.returncode == 0:
-            print(f"$ git add -- {history}", flush=True)
-            added = subprocess.run(["git", "add", "--", history], cwd=workdir, capture_output=True, text=True)
-            if added.returncode == 0:
-                return [history]
-            problem = f"git add failed: {_redact(added.stderr.strip())}"
-        else:
-            problem = f"git status failed: {_redact(status.stderr.strip())}"
-    # Discard partial output: nothing staged, tracked files back to the clone's commit, files it added removed.
-    tracked = subprocess.run(["git", "ls-files", "--", history], cwd=workdir, capture_output=True, text=True)
-    if tracked.stdout.strip():
-        _git_quiet(["git", "reset", "-q", "--", history], workdir)
-        _git_quiet(["git", "checkout", "HEAD", "--", history], workdir)
-    _git_quiet(["git", "clean", "-fdq", "--", history], workdir)
-    _alarm("hts_history", (
-        f"{args.history_edition}: SAIL GTX's offline HTS history was not extended ({problem[:300]}). "
-        f"The revision shipped without it: until the history holds it, SAIL GTX's HTS history test fails, its "
-        f"invoice tariff column fill reads entries dated from {args.history_effective_date} under the revision "
-        f"before it, and a later ship keeps the export rather than prune it. Once the cause is fixed, re-run the "
-        f"ship, or in SAIL GTX run `python3 scripts/pea/append-hts-history.py --catch-up --calendar "
-        f"<tariff-rate-tracker>/config/revision_dates.csv`."))
+        print(f"history: {history} already holds {args.history_edition}; nothing to commit", flush=True)
     return []
 
 
@@ -383,6 +479,13 @@ def main() -> None:
                    help="The shipped export, relative to the clone")
     p.add_argument("--history-source-record", default=None, metavar="PATH",
                    help="Local retrieval record of the export (<file>.source.json); skipped when absent")
+    p.add_argument("--history-calendar", default=None, metavar="PATH",
+                   help="The tracker's revision calendar (config/revision_dates.csv). Given, every US revision it "
+                        "dates after the history's newest edition and before this one (published, never shipped) "
+                        "is appended first, oldest first, from --history-archive-dir")
+    p.add_argument("--history-archive-dir", default=None, metavar="PATH",
+                   help="The tracker's downloaded exports (data/hts_archives/hts_<edition>.json and its "
+                        ".source.json record); read only, nothing is downloaded")
     p.add_argument("--history-dir", default=HISTORY_DIR, metavar="PATH",
                    help="The history directory in the clone: passed to the script, staged when it changes, and "
                         "read by the prune guard")

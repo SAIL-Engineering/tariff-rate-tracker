@@ -71,7 +71,10 @@
       "script": "scripts/pea/append-hts-history.py",
       "edition": "{year}_rev_{number}",
       "dir": "server/data/hts/history",
-      "source_record": "{dataset_json}.source.json"
+      "source_record": "{dataset_json}.source.json",
+      "_comment_calendar": "Revisions upstream published that no ship carried (the nightly gate ships only the newest): each one config/revision_dates.csv dates after the history's newest edition and before this one goes in first, oldest first, from its archive file in archive_dir and that file's .source.json record. One without an archive file raises the alarm; the revision still ships. Nothing is downloaded at ship time.",
+      "calendar": "config/revision_dates.csv",
+      "archive_dir": "data/hts_archives"
     },
     "tag_name": "hts-{year}-rev{number}",
     "commit_message": "chore: HTS {year} Rev {number} dataset (effective {effective_date})"

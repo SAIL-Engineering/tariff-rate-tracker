@@ -39,7 +39,7 @@ STUB = textwrap.dedent("""\
     open(f"{history}/{edition}.json.gz", "wb").write(b"invented snapshot")
     manifest["revisions"][edition] = {"effective_date": args["--effective-date"], "file": f"{edition}.json.gz"}
     json.dump(manifest, open(f"{history}/manifest.json", "w"))
-    if @MODE@ == "fail":
+    if @MODE@ in ("fail", "fail:" + args["--edition"]):
         sys.stderr.write("ERROR: invented failure while writing the manifest\\n")
         sys.exit(1)
     print(f"{edition}: appended")
@@ -82,7 +82,7 @@ def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True
 
 
 def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=True, record=True, keep=3,
-         history_dir=None) -> dict:
+         history_dir=None, calendar=None, archive_dir=None) -> dict:
     """sail_gtx_commit.main() ships Rev <revision> into the stand-in; what its commit held, and the alarms."""
     built = root / "built"
     built.mkdir(exist_ok=True)
@@ -123,6 +123,10 @@ def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=Tru
                  "--history-source-record", str(built / f"hts_2026_rev_{revision}.json.source.json")]
     if history_dir:
         argv += ["--history-dir", history_dir]
+    if calendar:
+        argv += ["--history-calendar", str(calendar)]
+    if archive_dir:
+        argv += ["--history-archive-dir", str(archive_dir)]
     monkeypatch.setattr(sys, "argv", argv)
     sgc.main()
     seen["alarms"] = [json.loads(line) for line in alarms.read_text().splitlines()] if alarms.exists() else []
@@ -165,6 +169,87 @@ def test_the_append_script_sees_none_of_the_ships_secrets(git_env, monkeypatch):
     assert call["isolated"] == 1
     assert not any("invented-" in value for value in call["env"].values())
     assert "2026_rev_25" in seen["manifest"]["revisions"] and seen["alarms"] == []
+
+
+CALENDAR_HEADER = "revision,effective_date,policy_effective_date,needs_review,policy_event\n"
+
+
+def archives(root: Path, rows: str, present=(), records=()) -> tuple[Path, Path]:
+    """The tracker's side: its revision calendar and the archive files acquire downloaded (invented bytes)."""
+    calendar = root / "revision_dates.csv"
+    calendar.write_text(CALENDAR_HEADER + rows)
+    folder = root / "hts_archives"
+    folder.mkdir()
+    for edition in present:
+        (folder / f"hts_{edition}.json").write_text(f'{{"edition": "{edition}"}}\n')
+    for edition in records:
+        (folder / f"hts_{edition}.json.source.json").write_text('{"url": "invented"}\n')
+    return calendar, folder
+
+
+def appended(seen: dict) -> list[tuple[str, str, str, str | None]]:
+    """(edition, effective date, export, source record) of each append the stub ran, in order."""
+    out = []
+    for call in seen["stub"]:
+        a = dict(zip(call["argv"][::2], call["argv"][1::2]))
+        out.append((a["--edition"], a["--effective-date"], a["--export"], a.get("--source-record")))
+    return out
+
+
+def test_revisions_published_but_never_shipped_go_in_first_oldest_first(git_env, monkeypatch):
+    # The history's newest is Rev 24; upstream published Rev 25 and 26, the nightly gate shipped neither, and this
+    # ship is Rev 27. Rev 23 (held) and a later Rev 28 are outside the gap.
+    sail = stand_in(git_env)
+    calendar, folder = archives(git_env, "2026_rev_23,2026-11-10,NA,FALSE,x\n2026_rev_26,2026-12-14,NA,FALSE,\"a, b\"\n"
+                                         "2026_rev_25,2026-12-11,NA,FALSE,y\n2026_rev_27,2026-12-21,NA,FALSE,z\n"
+                                         "2026_rev_28,2027-01-04,NA,FALSE,later\n",
+                                present=("2026_rev_25", "2026_rev_26", "2026_rev_28"), records=("2026_rev_25",))
+    seen = ship(monkeypatch, git_env, sail, revision=27, calendar=calendar, archive_dir=folder)
+    assert appended(seen) == [
+        ("2026_rev_25", "2026-12-11", str(folder / "hts_2026_rev_25.json"), str(folder / "hts_2026_rev_25.json.source.json")),
+        ("2026_rev_26", "2026-12-14", str(folder / "hts_2026_rev_26.json"), None),
+        ("2026_rev_27", "2026-12-21", f"{D}/hts_2026_revision_27.json", str(git_env / "built/hts_2026_rev_27.json.source.json"))]
+    assert {f"{D}/history/2026_rev_{n}.json.gz" for n in (25, 26, 27)} <= {c[1] for c in seen["changes"] if c[0] == "A"}
+    assert sorted(seen["manifest"]["revisions"]) == [f"2026_rev_{n}" for n in (22, 23, 24, 25, 26, 27)]
+    assert seen["alarms"] == [] and seen["dirty"] == ""
+
+
+def test_a_skipped_revision_without_an_archive_file_raises_the_alarm_and_the_ship_still_commits(git_env, monkeypatch):
+    sail = stand_in(git_env)
+    calendar, folder = archives(git_env, "2026_rev_25,2026-12-11,NA,FALSE,\n2026_rev_26,2026-12-14,NA,FALSE,\n"
+                                         "2026_rev_27,2026-12-21,NA,FALSE,\n", present=("2026_rev_25",))
+    seen = ship(monkeypatch, git_env, sail, revision=27, calendar=calendar, archive_dir=folder)
+    assert [a[0] for a in appended(seen)] == ["2026_rev_25", "2026_rev_27"]
+    assert ("A", f"{D}/hts_2026_revision_27.json") in seen["changes"]
+    assert sorted(seen["manifest"]["revisions"]) == [f"2026_rev_{n}" for n in (22, 23, 24, 25, 27)]
+    [alarm] = seen["alarms"]
+    assert alarm["key"] == "hts_history_gap" and alarm["message"].startswith("US 2026_rev_27:")
+    assert f"2026_rev_26 (2026-12-14): no archive file {folder / 'hts_2026_rev_26.json'}" in alarm["message"]
+    assert "2026_rev_25" not in alarm["message"]
+    assert "usitc_native.py download --year" in alarm["message"] and "append-hts-history.py --edition" in alarm["message"]
+
+
+def test_a_skipped_revision_that_fails_or_is_not_dated_alone_stays_out(git_env, monkeypatch):
+    # Rev 25's append fails after writing (its output is discarded, nothing of it lands), Rev 26's date still needs
+    # review and Rev 27 has none; Rev 28 and the shipped Rev 29 go in.
+    sail = stand_in(git_env, mode="fail:2026_rev_25")
+    calendar, folder = archives(git_env, "2026_rev_25,2026-12-11,NA,FALSE,\n2026_rev_26,2026-12-14,NA,TRUE,\n"
+                                         "2026_rev_27,NA,NA,FALSE,\n2026_rev_28,2026-12-18,NA,FALSE,\n",
+                                present=("2026_rev_25", "2026_rev_26", "2026_rev_27", "2026_rev_28"))
+    seen = ship(monkeypatch, git_env, sail, revision=29, calendar=calendar, archive_dir=folder)
+    assert [a[0] for a in appended(seen)] == ["2026_rev_25", "2026_rev_28", "2026_rev_29"]
+    assert sorted(seen["manifest"]["revisions"]) == [f"2026_rev_{n}" for n in (22, 23, 24, 28, 29)]
+    assert f"{D}/history/2026_rev_25.json.gz" not in seen["files"] and seen["dirty"] == ""
+    [alarm] = seen["alarms"]
+    assert "2026_rev_25 (2026-12-11): ERROR: invented failure" in alarm["message"]
+    assert "2026_rev_26 (2026-12-14): its date in revision_dates.csv still needs review" in alarm["message"]
+    assert "2026_rev_27 (undated): revision_dates.csv gives it no effective date" in alarm["message"]
+
+
+def test_the_archive_file_is_named_as_the_tracker_downloads_it():
+    import usitc_native
+    for edition in ("2026_rev_14", "2027_basic"):
+        assert Path(sgc._archive_file("data/hts_archives", edition)).name == usitc_native.build_local_path(edition).name
 
 
 def test_one_history_dir_for_the_script_the_commit_and_the_prune_guard(git_env, monkeypatch):
@@ -341,6 +426,7 @@ def test_the_ship_step_passes_the_history_its_edition_date_export_and_record(tmp
     assert arg("--history-export") == arg("--dest-path") == f"server/data/hts/{export}"
     assert arg("--history-source-record") == ctx["dataset_json"] + ".source.json"
     assert arg("--history-dir") == "server/data/hts/history"
+    assert arg("--history-calendar") == "config/revision_dates.csv" and arg("--history-archive-dir") == "data/hts_archives"
     assert cmd.index("--history-script") < cmd.index("--prune-keep")
 
 
