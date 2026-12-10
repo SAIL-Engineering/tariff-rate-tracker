@@ -657,6 +657,7 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
                 f"without it. {resume_hint(ctx, producer_of(spec, extra['from']) or 'build')}"))
             continue
         cmd += ["--also", f"{src_path}:{render(extra['to'], dest_ctx)}"]
+    cmd += history_ship_args(ship, ctx, dest_ctx)
     cmd += ["--prune-keep", str(ship.get("prune_keep", 3))]
     if ship.get("tag_name"):
         cmd += ["--tag-name", render(ship["tag_name"], ctx)]
@@ -665,8 +666,8 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
                             "chore: {jur} tariff {revision} artifacts"), ctx)]
     if args.dry_run:
         cmd += ["--dry-run"]
-    # The parts of the ship that did not happen (a prune it kept back) come back as alarms; the ship itself goes on,
-    # and each is raised like an isolated part's failure.
+    # The parts of the ship that did not happen (the history append, a prune it kept back) come back as alarms; the
+    # ship itself goes on, and each is raised like an isolated part's failure.
     fd, alarm_file = tempfile.mkstemp(prefix="ship-alarms-", suffix=".jsonl")
     os.close(fd)
     try:
@@ -675,6 +676,25 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
         for key, message in read_alarms(alarm_file):
             record_incomplete(ctx, key, message)
         Path(alarm_file).unlink(missing_ok=True)
+
+
+def history_ship_args(ship: dict, ctx: RunCtx, dest_ctx: RunCtx) -> list[str]:
+    """sail_gtx_commit.py's --history-* arguments from ship.history: SAIL GTX's append script adds the shipped export
+    to its offline HTS history in the same commit, at the effective date register writes to hts_revisions, with the
+    download's retrieval record. The edition is SAIL GTX's number for the revision (a Basic edition is revision 0
+    there; the script stores it as YYYY_basic)."""
+    history = ship.get("history")
+    if not history or not ship.get("dest_path"):
+        return []
+    args = ["--history-script", history.get("script", "scripts/pea/append-hts-history.py"),
+            "--history-edition", render(history.get("edition", "{year}_rev_{number}"), dest_ctx),
+            "--history-effective-date", str(ctx["effective_date"]),
+            "--history-export", render(ship["dest_path"], dest_ctx),
+            "--history-dir", history.get("dir", "server/data/hts/history")]
+    record = render(history["source_record"], ctx) if history.get("source_record") else ""
+    if record:
+        args += ["--history-source-record", record]
+    return args
 
 
 def read_alarms(path: str) -> list[tuple[str, str]]:

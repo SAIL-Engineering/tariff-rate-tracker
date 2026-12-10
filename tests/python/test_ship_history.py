@@ -1,12 +1,15 @@
-"""The prune and SAIL GTX's offline HTS history (sail_gtx_commit.py): a full US export or node map whose edition the
-history does not hold is never pruned, and the alarm reaches refresh.py's record_incomplete. A Basic edition is
-revision 0 in SAIL GTX, and the history names it 2027_basic.
+"""SAIL GTX's offline HTS history on ship (sail_gtx_commit.py --history-*, refresh.py ship.history): the shipped US
+export is appended in the ship's own commit; a failure of the append discards its output, raises the alarm and still
+ships; an absent append script is skipped; and the prune never deletes a full US export or node map whose edition the
+history does not hold, whatever happened to the append. A Basic edition is revision 0 in SAIL GTX: it ships as
+2027_rev_0, and the history (SAIL's append script stores it so) names it 2027_basic.
 
-The SAIL GTX clone is a local stand-in; nothing touches the network.
+The SAIL GTX clone is a local stand-in, its append script a stub with SAIL's contract; nothing touches the network.
 """
 import json
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +22,27 @@ import spec as spec_mod
 REPO = Path(__file__).resolve().parents[2]
 D = "server/data/hts"
 SCRIPT = "scripts/pea/append-hts-history.py"
+
+# SAIL GTX's append contract, stood in: --edition YYYY_rev_N (revision 0 is YYYY_basic), --effective-date,
+# --export (relative to the clone), optional --source-record; it adds <edition>.json.gz and a manifest entry. The
+# "fail" mode leaves partial output behind and exits 1, as a crash mid-write would.
+STUB = textwrap.dedent("""\
+    import json, os, re, sys
+    args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+    with open(os.environ["HISTORY_STUB_LOG"], "a") as fh:
+        fh.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}) + "\\n")
+    edition = re.sub(r"_rev_0$", "_basic", args["--edition"])
+    history = "server/data/hts/history"
+    manifest = json.load(open(f"{history}/manifest.json"))
+    open(f"{history}/{edition}.json.gz", "wb").write(b"invented snapshot")
+    manifest["revisions"][edition] = {"effective_date": args["--effective-date"], "file": f"{edition}.json.gz"}
+    json.dump(manifest, open(f"{history}/manifest.json", "w"))
+    if os.environ.get("HISTORY_STUB_MODE") == "fail":
+        sys.stderr.write("ERROR: invented failure while writing the manifest\\n")
+        sys.exit(1)
+    print(f"{edition}: appended")
+""")
+
 
 @pytest.fixture
 def git_env(tmp_path, monkeypatch):
@@ -98,6 +122,61 @@ def ship(monkeypatch, root: Path, sail: Path, revision: int = 25, *, history=Tru
     return seen
 
 
+def test_a_ship_appends_its_export_to_the_history_in_the_same_commit(git_env, monkeypatch):
+    sail = stand_in(git_env)
+    seen = ship(monkeypatch, git_env, sail)
+    # The append ran in the clone, on the shipped file, at the registered date, with the download's record.
+    [call] = seen["stub"]
+    args = dict(zip(call["argv"][::2], call["argv"][1::2]))
+    assert args["--edition"] == "2026_rev_25" and args["--effective-date"] == "2026-12-21"
+    assert args["--export"] == f"{D}/hts_2026_revision_25.json"
+    assert Path(args["--source-record"]).is_absolute() and args["--source-record"].endswith("hts_2026_rev_25.json.source.json")
+    assert Path(call["cwd"]).name.startswith("sail-gtx-clone-")
+    # One commit: the export, its node map, the history's new snapshot and manifest, and the prune of Rev 22.
+    assert seen["changes"] == {
+        ("A", f"{D}/hts_2026_revision_25.json"), ("A", f"{D}/us_2026_rev_25.codes.json"),
+        ("A", f"{D}/history/2026_rev_25.json.gz"), ("M", f"{D}/history/manifest.json"),
+        ("D", f"{D}/hts_2026_revision_22.json"), ("D", f"{D}/us_2026_rev_22.codes.json")}
+    assert "2026_rev_25" in seen["manifest"]["revisions"]
+    assert seen["alarms"] == [] and seen["dirty"] == ""
+
+
+def test_a_history_failure_discards_its_output_alarms_and_still_ships(git_env, monkeypatch):
+    monkeypatch.setenv("HISTORY_STUB_MODE", "fail")
+    sail = stand_in(git_env)
+    seen = ship(monkeypatch, git_env, sail)
+    # The revision shipped (and Rev 22, which the history holds, was pruned); nothing of the failed append is in the
+    # commit or left in the clone.
+    assert seen["changes"] == {
+        ("A", f"{D}/hts_2026_revision_25.json"), ("A", f"{D}/us_2026_rev_25.codes.json"),
+        ("D", f"{D}/hts_2026_revision_22.json"), ("D", f"{D}/us_2026_rev_22.codes.json")}
+    assert sorted(seen["manifest"]["revisions"]) == ["2026_rev_22", "2026_rev_23", "2026_rev_24"]
+    assert f"{D}/history/2026_rev_25.json.gz" not in seen["files"] and seen["dirty"] == ""
+    [alarm] = seen["alarms"]
+    assert alarm["key"] == "hts_history"
+    assert "2026_rev_25" in alarm["message"] and "invented failure while writing the manifest" in alarm["message"]
+    assert "append-hts-history.py --catch-up" in alarm["message"]
+
+
+def test_a_missing_script_is_skipped_and_the_prune_still_keeps_what_the_history_lacks(git_env, monkeypatch, capsys):
+    # This SAIL GTX branch predates the append script; its history holds Rev 21 but not Rev 22.
+    sail = stand_in(git_env, exports=(21, 22, 23, 24), held=(21, 23, 24), script=False,
+                    extra=[f"ca_2026_revision_{n}.json" for n in (1, 2, 3, 4, 5)])
+    seen = ship(monkeypatch, git_env, sail)
+    assert "is not in the SAIL GTX clone" in capsys.readouterr().out
+    assert seen["stub"] == []
+    assert seen["changes"] == {
+        ("A", f"{D}/hts_2026_revision_25.json"), ("A", f"{D}/us_2026_rev_25.codes.json"),
+        ("D", f"{D}/hts_2026_revision_21.json"), ("D", f"{D}/us_2026_rev_21.codes.json"),
+        # Another jurisdiction's series is not the history's business: it prunes as before.
+        ("D", f"{D}/ca_2026_revision_1.json"), ("D", f"{D}/ca_2026_revision_2.json")}
+    assert {f"{D}/hts_2026_revision_22.json", f"{D}/us_2026_rev_22.codes.json"} <= seen["files"]
+    [alarm] = seen["alarms"]
+    assert alarm["key"] == "hts_history_prune"
+    assert "hts_2026_revision_22.json" in alarm["message"] and "us_2026_rev_22.codes.json" in alarm["message"]
+    assert "does not hold 2026_rev_22" in alarm["message"]
+
+
 def test_without_a_history_manifest_no_us_export_is_pruned(git_env, monkeypatch):
     sail = stand_in(git_env, exports=(21, 22, 23, 24), held=None, script=False)
     seen = ship(monkeypatch, git_env, sail, history=False)
@@ -150,6 +229,29 @@ def us_ctx(spec: dict, revision: str) -> refresh.RunCtx:
     ctx.artifact("ch99_notes_json").parent.mkdir(parents=True, exist_ok=True)
     ctx.artifact("ch99_notes_json").write_text("{}")
     return ctx
+
+
+@pytest.mark.parametrize("revision, edition, export", [
+    ("2026_rev_25", "2026_rev_25", "hts_2026_revision_25.json"),
+    ("2027_basic", "2027_rev_0", "hts_2027_revision_0.json"),
+], ids=["revision", "basic-edition"])
+def test_the_ship_step_passes_the_history_its_edition_date_export_and_record(tmp_path, monkeypatch, revision, edition, export):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    spec = us_spec(monkeypatch, tmp_path)
+    ctx = us_ctx(spec, revision)
+    calls = []
+    monkeypatch.setattr(refresh, "run", lambda cmd, exit_code: calls.append(cmd))
+    refresh.do_ship(spec, ctx, SimpleNamespace(dry_run=True, rates_only=False))
+    cmd = calls[0]
+    arg = lambda name: cmd[cmd.index(name) + 1]
+    assert arg("--history-script") == "scripts/pea/append-hts-history.py"
+    # SAIL GTX's number for the revision: a Basic edition is 0 there (its script stores it as YYYY_basic).
+    assert arg("--history-edition") == edition
+    assert arg("--history-effective-date") == "2027-01-01"
+    assert arg("--history-export") == arg("--dest-path") == f"server/data/hts/{export}"
+    assert arg("--history-source-record") == ctx["dataset_json"] + ".source.json"
+    assert arg("--history-dir") == "server/data/hts/history"
+    assert cmd.index("--history-script") < cmd.index("--prune-keep")
 
 
 def test_each_ship_alarm_is_raised_through_record_incomplete_even_when_the_ship_fails(tmp_path, monkeypatch):

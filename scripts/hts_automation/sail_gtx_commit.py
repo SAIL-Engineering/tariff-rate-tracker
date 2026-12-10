@@ -41,10 +41,14 @@ Vercel on every deploy.
 --dest-path remains repeatable, and --prune-keep bounds how many revisions
 accumulate in each destination directory.
 
-Pruning never deletes a full US export or node map whose edition SAIL GTX's
-offline HTS history (server/data/hts/history/manifest.json) does not hold: the
-file stays and the alarm is raised (--alarm-file, which refresh.py turns into
-record_incomplete), so a revision is never lost from SAIL GTX.
+The offline HTS history (--history-*): after copying the files and before
+pruning, SAIL GTX's own scripts/pea/append-hts-history.py runs in the clone and
+adds the shipped US export to server/data/hts/history, in the same commit. Its
+absence skips the step with a log line; its failure discards whatever it left in
+the clone, raises the alarm (--alarm-file, which refresh.py turns into
+record_incomplete) and the ship goes on. Pruning never deletes a full US export
+or node map whose edition that history's manifest does not hold: the file stays
+and the alarm is raised, so a revision is never lost from SAIL GTX.
 """
 
 from __future__ import annotations
@@ -148,6 +152,76 @@ def _history_editions(abs_dir: str) -> tuple[set[str], str | None]:
         return set(revisions), None
     except (OSError, ValueError) as exc:
         return set(), f"{os.path.basename(os.path.dirname(path))}/manifest.json is not readable ({type(exc).__name__})"
+
+
+def _git_quiet(cmd: list[str], cwd: str) -> None:
+    """A clean-up git command whose failure must not stop the ship (nothing it touches is staged)."""
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"warning: {' '.join(cmd)} failed: {_redact(r.stderr.strip())}", flush=True)
+
+
+def _extend_history(workdir: str, args) -> list[str]:
+    """Run SAIL GTX's append script in the clone for the shipped US export; the history paths to commit.
+
+    Absent script: skipped with a log line. Any failure: the history directory is put back as the clone had it,
+    nothing of it is staged, the alarm is raised, and the ship goes on."""
+    script = os.path.join(workdir, args.history_script)
+    if not os.path.isfile(script):
+        print(f"history: {args.history_script} is not in the SAIL GTX clone; "
+              f"the offline HTS history is not extended this ship", flush=True)
+        return []
+    cmd = [sys.executable, script, "--edition", args.history_edition,
+           "--effective-date", args.history_effective_date, "--export", args.history_export]
+    if args.history_source_record and os.path.isfile(args.history_source_record):
+        cmd += ["--source-record", os.path.abspath(args.history_source_record)]
+    else:
+        print(f"history: no retrieval record for the export ({args.history_source_record or 'none given'}); "
+              f"the snapshot records the export's own hash and a null retrieval time", flush=True)
+    print(f"$ {_redact(' '.join(cmd))}", flush=True)
+    problem = None
+    try:
+        r = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=600,
+                           env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        if r.stdout:
+            print(_redact(r.stdout), end="", flush=True)
+        if r.returncode != 0:
+            said = [line.strip() for line in (r.stderr or "").splitlines() if line.strip()]
+            sys.stderr.write(_redact(r.stderr or ""))
+            problem = said[-1] if said else f"exit {r.returncode}"
+    except subprocess.TimeoutExpired as exc:
+        problem = f"it ran past {exc.timeout:g} seconds and was stopped"
+    except Exception as exc:  # noqa: BLE001 - the isolation boundary: nothing here may stop the ship
+        problem = f"{type(exc).__name__}: {exc}"
+    history = args.history_dir
+    if problem is None:
+        status = subprocess.run(["git", "status", "--porcelain", "--", history], cwd=workdir,
+                                capture_output=True, text=True)
+        if status.returncode == 0 and not status.stdout.strip():
+            print(f"history: {history} already holds {args.history_edition}; nothing to commit", flush=True)
+            return []
+        if status.returncode == 0:
+            print(f"$ git add -- {history}", flush=True)
+            added = subprocess.run(["git", "add", "--", history], cwd=workdir, capture_output=True, text=True)
+            if added.returncode == 0:
+                return [history]
+            problem = f"git add failed: {_redact(added.stderr.strip())}"
+        else:
+            problem = f"git status failed: {_redact(status.stderr.strip())}"
+    # Discard partial output: nothing staged, tracked files back to the clone's commit, files it added removed.
+    tracked = subprocess.run(["git", "ls-files", "--", history], cwd=workdir, capture_output=True, text=True)
+    if tracked.stdout.strip():
+        _git_quiet(["git", "reset", "-q", "--", history], workdir)
+        _git_quiet(["git", "checkout", "HEAD", "--", history], workdir)
+    _git_quiet(["git", "clean", "-fdq", "--", history], workdir)
+    _alarm("hts_history", (
+        f"{args.history_edition}: SAIL GTX's offline HTS history was not extended ({problem[:300]}). "
+        f"The revision shipped without it: until the history holds it, SAIL GTX's HTS history test fails, its "
+        f"invoice tariff column fill reads entries dated from {args.history_effective_date} under the revision "
+        f"before it, and a later ship keeps the export rather than prune it. Once the cause is fixed, re-run the "
+        f"ship, or in SAIL GTX run `python3 scripts/pea/append-hts-history.py --catch-up --calendar "
+        f"<tariff-rate-tracker>/config/revision_dates.csv`."))
+    return []
 
 
 def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list[str]:
@@ -266,6 +340,20 @@ def main() -> None:
                         "~13.5 MB and lands fortnightly, so without this the target "
                         "repo grows ~350 MB/year of files nothing reads — both the "
                         "SPA and the server load exactly ONE revision at a time.")
+    p.add_argument("--history-script", default=None, metavar="PATH",
+                   help="SAIL GTX's HTS history append script, relative to the clone "
+                        "(scripts/pea/append-hts-history.py). Given, the shipped US export "
+                        "is appended to the offline HTS history in the same commit.")
+    p.add_argument("--history-edition", default=None,
+                   help="The revision as SAIL GTX numbers it (2027_rev_0 for a Basic edition)")
+    p.add_argument("--history-effective-date", default=None,
+                   help="The effective date registered in hts_revisions (YYYY-MM-DD)")
+    p.add_argument("--history-export", default=None, metavar="PATH",
+                   help="The shipped export, relative to the clone")
+    p.add_argument("--history-source-record", default=None, metavar="PATH",
+                   help="Local retrieval record of the export (<file>.source.json); skipped when absent")
+    p.add_argument("--history-dir", default="server/data/hts/history", metavar="PATH",
+                   help="The history directory in the clone (staged when the script changes it)")
     p.add_argument("--alarm-file", default=None, metavar="PATH",
                    help="Append each alarm as a JSON line here for the caller (refresh.py)")
     p.add_argument("--dry-run", action="store_true",
@@ -273,6 +361,8 @@ def main() -> None:
     args = p.parse_args()
     global _ALARM_FILE
     _ALARM_FILE = args.alarm_file
+    if args.history_script and not (args.history_edition and args.history_effective_date and args.history_export):
+        sys.exit("ERROR: --history-script needs --history-edition, --history-effective-date and --history-export")
 
     if args.source and not os.path.isfile(args.source):
         sys.exit(f"ERROR: source file not found: {args.source}")
@@ -348,6 +438,10 @@ def main() -> None:
             shutil.copyfile(src, dest_abs)
             _run(["git", "add", dest_path], cwd=workdir)
             changed.append(dest_path)
+
+        if args.history_script:
+            # After the copies (the export is in place) and before the prune (which reads the history's manifest).
+            changed.extend(_extend_history(workdir, args))
 
         if args.prune_keep > 0:
             # Prune every directory this commit touched — including --also

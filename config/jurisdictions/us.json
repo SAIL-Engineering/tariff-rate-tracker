@@ -66,6 +66,13 @@
     ],
     "prune_keep": 3,
     "_comment_prune_keep": "A full US export or node map is pruned only when SAIL GTX's offline HTS history (server/data/hts/history/manifest.json) holds its edition; otherwise it is kept and the alarm raised (sail_gtx_commit.py).",
+    "history": {
+      "_comment": "SAIL GTX's offline HTS history, extended in the ship's own commit: after the files are copied and before the prune, its script appends the shipped export (dest_path) at the effective date register writes to hts_revisions, with the download's retrieval record. edition renders {number} as SAIL GTX numbers the revision (a Basic edition is 0; the script stores it as YYYY_basic). An absent script is skipped with a log line; a failure discards its output in the clone, raises the alarm and the revision still ships.",
+      "script": "scripts/pea/append-hts-history.py",
+      "edition": "{year}_rev_{number}",
+      "dir": "server/data/hts/history",
+      "source_record": "{dataset_json}.source.json"
+    },
     "tag_name": "hts-{year}-rev{number}",
     "commit_message": "chore: HTS {year} Rev {number} dataset (effective {effective_date})"
   },

@@ -67,6 +67,10 @@
                          "optional": {"type": "boolean",
                                       "$comment": "Shipped when built; skipped with the alarm raised when its producer failed in isolation."}}}},
         "prune_keep": {"type": "integer"},
+        "history": {"type": "object",
+                    "$comment": "SAIL GTX's offline HTS history: its append script runs in the clone for the shipped dest_path, in the same commit (sail_gtx_commit.py --history-*).",
+                    "properties": {"script": {"type": "string"}, "edition": {"type": "string"},
+                                   "dir": {"type": "string"}, "source_record": {"type": "string"}}},
         "tag_name": {"type": "string"}, "commit_message": {"type": "string"}
       }
     },
