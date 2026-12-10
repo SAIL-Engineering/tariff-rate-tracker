@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -54,6 +55,16 @@ def load_display(path: Path) -> dict[str, str]:
     return out
 
 
+def codes_names(jl: str, rev: str) -> tuple[str, str]:
+    """A revision's node index as built here and as shipped to SAIL GTX. They differ only for a US Basic edition
+    (2027_basic): built as us_2027_rev_basic.codes.json ({number} is "basic"), shipped as us_2027_rev_0.codes.json,
+    revision 0 as SAIL numbers it (refresh.py sail_ctx)."""
+    m = re.match(r"^(\d{4})_basic$", rev)
+    if m:
+        return f"{jl}_{m[1]}_rev_basic.codes.json", f"{jl}_{m[1]}_rev_0.codes.json"
+    return f"{jl}_{rev}.codes.json", f"{jl}_{rev}.codes.json"
+
+
 def find_previous(jurisdiction: str, curr_codes: Path, registry: Path | None):
     """Newest registry revision older than the current one with a local index."""
     if not registry or not registry.is_file():
@@ -64,7 +75,7 @@ def find_previous(jurisdiction: str, curr_codes: Path, registry: Path | None):
     candidates = []
     for r in rows:
         rev = r.get("revision", "")
-        name = f"{jl}_{rev}.codes.json"
+        name = codes_names(jl, rev)[0]
         if name == curr_name:
             continue
         p = curr_codes.parent / name
@@ -74,7 +85,7 @@ def find_previous(jurisdiction: str, curr_codes: Path, registry: Path | None):
         return None, None
     candidates.sort()
     _, rev, path = candidates[-1]
-    jsonl = path.with_name(f"{jl}_{rev}.jsonl")
+    jsonl = path.with_name(path.name.removesuffix(".codes.json") + ".jsonl")
     return path, (jsonl if jsonl.is_file() else None)
 
 
@@ -99,11 +110,11 @@ def fetch_prev_from_github(jurisdiction: str, curr_codes: Path,
     candidates = sorted(
         (r.get("effective_date", ""), r.get("revision", ""))
         for r in rows
-        if r.get("revision") and f"{jl}_{r['revision']}.codes.json" != curr_name)
+        if r.get("revision") and codes_names(jl, r["revision"])[0] != curr_name)
     if not candidates:
         return None
     _, rev = candidates[-1]
-    name = f"{jl}_{rev}.codes.json"
+    name = codes_names(jl, rev)[1]
     owner_repo = os.environ.get("SAIL_GTX_REPO", "SAIL-Engineering/sail-gtx-prerelease")
     branch = os.environ.get("SAIL_GTX_PRODUCTION_BRANCH", "")
     url = (f"https://api.github.com/repos/{owner_repo}/contents/"

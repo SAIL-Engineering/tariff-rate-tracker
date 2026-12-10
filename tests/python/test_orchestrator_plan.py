@@ -298,3 +298,83 @@ def test_python_module_hint_suggests_pip_when_available(monkeypatch):
     monkeypatch.setattr(refresh.importlib.util, "find_spec", lambda name: object())
     hint = refresh.python_module_hint(["xlrd"])
     assert "pip install -r" in hint
+
+
+# ─── A Basic edition is revision 0 wherever SAIL GTX reads it ────────
+
+def _basic_ctx(monkeypatch, tmp_path):
+    import refresh
+    from types import SimpleNamespace
+    s = _load("us.json", monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    # usitc_native.latest_revision gives a Basic edition REV_NUM "basic".
+    return s, refresh.build_ctx(s, SimpleNamespace(
+        year=2027, rev_num="basic", rev_id="2027_basic", effective_date="2027-01-20",
+        effective_date_label="January 20, 2027", source_csv="hts.csv", source_json="hts_2027_basic.json"))
+
+
+def test_register_envvars_and_smoke_give_sail_revision_0_for_a_basic_edition(monkeypatch, tmp_path):
+    import subprocess
+    import refresh
+    s, ctx = _basic_ctx(monkeypatch, tmp_path)
+    calls = []
+    monkeypatch.setattr(refresh, "run", lambda cmd, exit_code: calls.append(cmd))
+    monkeypatch.setattr(refresh, "append_registry", lambda spec, ctx: None)
+    monkeypatch.setattr(refresh.subprocess, "run",
+                        lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    refresh.do_register(s, ctx, object())
+    refresh.do_envvars(s, ctx, object())
+    refresh.do_smoke(s, ctx, object())
+    register, envvars, smoke = calls
+    for cmd in calls:
+        assert cmd[cmd.index("--year") + 1] == "2027" and cmd[cmd.index("--rev-num") + 1] == "0"
+    # the Pinecone namespace and this repo's own ids keep "basic"
+    assert register[register.index("--pinecone-namespace") + 1] == "us__2027_rev_basic"
+    assert (ctx["number"], ctx["revision"]) == ("basic", "2027_basic")
+
+
+def test_the_gate_compares_a_basic_edition_as_revision_0(monkeypatch, tmp_path):
+    import check_upstream
+    import refresh
+    from types import SimpleNamespace
+    s, _ = _basic_ctx(monkeypatch, tmp_path)
+    out = tmp_path / "github_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    upstream = check_upstream.UpstreamCheck(status="available", rev_id="2027_basic", year=2027, rev_num="basic",
+                                            effective_date="2027-01-20")
+    adapter = SimpleNamespace(check_latest=lambda spec, args: upstream)
+    monkeypatch.setattr(check_upstream, "registry_has", lambda spec, rev: False)
+
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda code: (2026, 24))
+    refresh.gate_if_new(s, adapter, SimpleNamespace())          # newer than 2026 Rev 24: proceed
+    assert "gate=proceed" in out.read_text() and "reason=new revision 2027_basic" in out.read_text()
+
+    out.write_text("")
+    monkeypatch.setattr(check_upstream, "supabase_latest", lambda code: (2027, 0))
+    with pytest.raises(SystemExit) as stop:                      # registered as 2027_rev_0: nothing to do
+        refresh.gate_if_new(s, adapter, SimpleNamespace())
+    assert stop.value.code == 0 and "gate=skip" in out.read_text()
+    assert "REV_NUM=basic" in out.read_text()                   # the tracker's own id in its outputs
+
+
+@pytest.mark.parametrize("current, previous_in_sail", [
+    ("us_2027_rev_1.codes.json", "us_2027_rev_0.codes.json"),          # the revision after a Basic edition
+    ("us_2027_rev_basic.codes.json", "us_2026_rev_24.codes.json"),     # a Basic edition is not its own previous
+])
+def test_verify_fetches_the_previous_index_by_sails_name(monkeypatch, tmp_path, current, previous_in_sail):
+    import diff_revisions
+    registry = tmp_path / "revision_dates.csv"
+    rows = [("2026_rev_24", "2026-12-07"), ("2027_basic", "2027-01-20")]
+    if current == "us_2027_rev_1.codes.json":
+        rows.append(("2027_rev_1", "2027-02-10"))
+    registry.write_text("revision,effective_date\n" + "".join(f"{r},{d}\n" for r, d in rows))
+    monkeypatch.setenv("SAIL_GTX_REPO_PAT", "invented-token")
+    urls = []
+
+    def urlopen(request, timeout=None):
+        urls.append(request.full_url)
+        raise OSError("offline")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    assert diff_revisions.fetch_prev_from_github("US", tmp_path / current, registry) is None
+    assert urls and urls[0].split("?")[0].endswith(f"/server/data/hts/{previous_in_sail}")

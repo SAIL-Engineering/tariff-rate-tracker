@@ -50,6 +50,7 @@
     "owner": "SAIL-Engineering",
     "repo": "sail-gtx-prerelease",
     "source": "dataset_json",
+    "_comment": "Every destination renders {number} as SAIL GTX numbers the revision: a Basic edition is 0 there (hts_2027_revision_0.json), as in its hts_revisions (refresh.py sail_ctx).",
     "dest_path": "server/data/hts/hts_{year}_revision_{number}.json",
     "also": [
       {
@@ -58,9 +59,9 @@
       },
       {
         "from": "ch99_notes_json",
-        "to": "server/data/hts/us_{revision}.ch99_notes.json",
+        "to": "server/data/hts/us_{year}_rev_{number}.ch99_notes.json",
         "optional": true,
-        "_comment": "Built by the notes step's isolated Chapter 99 part. When that part fails, the file is absent, the alarm is raised, and the revision ships without it. Named by {revision}, so a Basic edition ships as us_2027_basic.ch99_notes.json ({number} is 'basic' there). Never pruned: prune_keep does not apply to these files."
+        "_comment": "Built by the notes step's isolated Chapter 99 part. When that part fails, the file is absent, the alarm is raised, and the revision ships without it. Never pruned: prune_keep does not apply to these files."
       }
     ],
     "prune_keep": 3,

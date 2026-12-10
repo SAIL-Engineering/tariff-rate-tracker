@@ -139,7 +139,8 @@ def test_a_basic_edition_builds_like_any_revision(tmp_path, offline):
     assert json.loads(step.manifest_path(out).read_text())["notes"] == ["I-1", "III-1", "III-2"]
 
 
-def test_a_basic_edition_ships_under_its_own_name(tmp_path, monkeypatch):
+def test_a_basic_edition_ships_to_sail_as_revision_0(tmp_path, monkeypatch):
+    """SAIL GTX's hts_revisions and loaders number a Basic edition 0 (2027_rev_0); this repo's own names keep 'basic'."""
     spec = us_spec(monkeypatch, tmp_path)
     ctx = us_ctx(spec, "2027_basic")
     ctx.artifact("ch99_notes_json").parent.mkdir(parents=True)
@@ -147,8 +148,12 @@ def test_a_basic_edition_ships_under_its_own_name(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(refresh, "run", lambda cmd, exit_code: calls.append(cmd))
     refresh.do_ship(spec, ctx, SimpleNamespace(dry_run=True, rates_only=False))
-    also = [calls[0][i + 1] for i, arg in enumerate(calls[0]) if arg == "--also"]
-    assert "data/hts_notes/2027_basic/us_2027_basic.ch99_notes.json:server/data/hts/us_2027_basic.ch99_notes.json" in also
+    cmd = calls[0]
+    pairs = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--also"]
+    assert cmd[cmd.index("--dest-path") + 1] == "server/data/hts/hts_2027_revision_0.json"
+    assert pairs == ["us_2027_rev_basic.codes.json:server/data/hts/us_2027_rev_0.codes.json",
+                     "data/hts_notes/2027_basic/us_2027_basic.ch99_notes.json:server/data/hts/us_2027_rev_0.ch99_notes.json"]
+    assert (ctx["number"], ctx["stem"], ctx["namespace"]) == ("basic", "us_2027_rev_basic", "us__2027_rev_basic")
 
 
 def valid_doc() -> dict:
@@ -392,10 +397,12 @@ def test_the_ship_preflight_does_not_demand_the_optional_chapter99_file(tmp_path
 
 # ─── What the ship commits to SAIL GTX ───────────────────────────────
 
-@pytest.mark.parametrize("built", [False, True], ids=["notes-not-built", "notes-built"])
-def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, built):
-    """The real sail_gtx_commit.py, against a local stand-in for SAIL GTX holding revisions 22-24, ships revision 25:
-    the datasets and node indexes prune to 3, the Chapter 99 notes files never do."""
+@pytest.mark.parametrize("revision, built", [("2026_rev_25", False), ("2026_rev_25", True), ("2027_basic", True)],
+                         ids=["notes-not-built", "notes-built", "basic-edition"])
+def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, revision, built):
+    """The real sail_gtx_commit.py, against a local stand-in for SAIL GTX holding 2026 revisions 22-24, ships the next
+    revision (Rev 25, or the 2027 Basic edition as revision 0) with --prune-keep 3: the oldest dataset and node index
+    are pruned, the new revision's are kept, and the Chapter 99 notes files are never pruned."""
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text("")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
@@ -417,10 +424,10 @@ def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, bui
     work = tmp_path / "tracker"
     work.mkdir()
     spec = us_spec(monkeypatch, work)
-    ctx = us_ctx(spec)
+    ctx = us_ctx(spec, revision)
     for key in ("dataset_json", "codes_json") + (("ch99_notes_json",) if built else ()):
         ctx.artifact(key).parent.mkdir(parents=True, exist_ok=True)
-        ctx.artifact(key).write_text('{"rev": 25}\n')
+        ctx.artifact(key).write_text('{"rev": "new"}\n')
 
     commits = []
     real_run = sgc._run
@@ -445,10 +452,11 @@ def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, bui
     refresh.do_ship(spec, ctx, SimpleNamespace(dry_run=True, rates_only=False))
 
     d = "server/data/hts"
-    expected = {("A", f"{d}/hts_2026_revision_25.json"), ("A", f"{d}/us_2026_rev_25.codes.json"),
+    year, number = {"2026_rev_25": ("2026", 25), "2027_basic": ("2027", 0)}[revision]  # as SAIL GTX numbers it
+    expected = {("A", f"{d}/hts_{year}_revision_{number}.json"), ("A", f"{d}/us_{year}_rev_{number}.codes.json"),
                 ("D", f"{d}/hts_2026_revision_22.json"), ("D", f"{d}/us_2026_rev_22.codes.json")}
     if built:
-        expected |= {("A", f"{d}/us_2026_rev_25.ch99_notes.json")}
+        expected |= {("A", f"{d}/us_{year}_rev_{number}.ch99_notes.json")}
         assert "incomplete" not in ctx
     else:
         assert "was not built, so the revision shipped without it" in ctx["incomplete"]["ch99_notes_json"]

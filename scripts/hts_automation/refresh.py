@@ -27,6 +27,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,27 @@ class RunCtx(dict):
 
     def artifact(self, key: str) -> Path:
         return Path(self[key])
+
+
+BASIC_EDITION = re.compile(r"^\d{4}_basic$")
+
+
+def sail_revision_number(revision: str, number):
+    """The revision number SAIL GTX knows a revision by. A US Basic edition (2027_basic, numbered "basic" here) is
+    revision 0 there: SAIL's hts_revisions stores it as 2027_rev_0, and its loaders build file names from
+    /^(\d{4})_rev_(\d+)$/ (hts_2027_revision_0.json, us_2027_rev_0.codes.json). Any other number is unchanged."""
+    return 0 if number == "basic" and BASIC_EDITION.match(str(revision)) else number
+
+
+def sail_ctx(ctx: RunCtx) -> RunCtx:
+    """The context SAIL GTX-bound names render with: {number} as SAIL numbers the revision. Pinecone namespaces and
+    this repo's own artifact names keep the tracker's ids (us__2027_rev_basic, us_2027_rev_basic.codes.json)."""
+    number = sail_revision_number(ctx["revision"], ctx["number"])
+    if number == ctx["number"]:
+        return ctx
+    out = RunCtx(ctx)
+    out["number"] = number
+    return out
 
 
 def build_ctx(spec: dict, res) -> RunCtx:
@@ -540,7 +562,7 @@ def do_register(spec: dict, ctx: RunCtx, args) -> None:
     cmd = [sys.executable, str(HERE / "supabase_insert_revision.py"),
            "--country", spec["code"],
            "--year", str(ctx["year"]),
-           "--rev-num", str(ctx["number"]),
+           "--rev-num", str(sail_ctx(ctx)["number"]),
            "--effective-date", ctx["effective_date"],
            "--effective-date-label", ctx["effective_date_label"],
            "--tariff-schedule-name", spec["tariff_schedule_name"],
@@ -612,9 +634,11 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
            "--owner", ship.get("owner", "SAIL-Engineering"),
            "--repo", ship.get("repo", "sail-gtx-prerelease"),
            "--branch", os.environ.get("SAIL_GTX_PRODUCTION_BRANCH", "")]
+    # Destinations are named as SAIL GTX numbers the revision (a Basic edition is revision 0 there).
+    dest_ctx = sail_ctx(ctx)
     if ship.get("dest_path"):
         cmd += ["--source", str(ctx[ship.get("source", "dataset_json")]),
-                "--dest-path", render(ship["dest_path"], ctx)]
+                "--dest-path", render(ship["dest_path"], dest_ctx)]
     also = ship.get("also", [])
     if getattr(args, "rates_only", False):
         also = [e for e in also if e.get("from") in RATES_ONLY_SHIP_KEYS]
@@ -631,7 +655,7 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
                 f"{ctx['jur']} {ctx['revision']}: {Path(src_path).name} was not built, so the revision shipped "
                 f"without it. {resume_hint(ctx, producer_of(spec, extra['from']) or 'build')}"))
             continue
-        cmd += ["--also", f"{src_path}:{render(extra['to'], ctx)}"]
+        cmd += ["--also", f"{src_path}:{render(extra['to'], dest_ctx)}"]
     cmd += ["--prune-keep", str(ship.get("prune_keep", 3))]
     if ship.get("tag_name"):
         cmd += ["--tag-name", render(ship["tag_name"], ctx)]
@@ -645,7 +669,7 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
 
 def do_envvars(spec: dict, ctx: RunCtx, args) -> None:
     run([sys.executable, str(HERE / "update_env_vars.py"), "set",
-         "--year", str(ctx["year"]), "--rev-num", str(ctx["number"]),
+         "--year", str(ctx["year"]), "--rev-num", str(sail_ctx(ctx)["number"]),
          "--effective-date-label", ctx["effective_date_label"],
          "--snapshot-out", ctx["env_snapshot"]],
         REGISTRY["envvars"].exit_code)
@@ -654,7 +678,7 @@ def do_envvars(spec: dict, ctx: RunCtx, args) -> None:
 def do_smoke(spec: dict, ctx: RunCtx, args) -> None:
     smoke = spec.get("smoke") or {}
     cmd = [sys.executable, str(HERE / "smoke_test.py"),
-           "--year", str(ctx["year"]), "--rev-num", str(ctx["number"]),
+           "--year", str(ctx["year"]), "--rev-num", str(sail_ctx(ctx)["number"]),
            "--country", smoke.get("country", spec["code"])]
     if smoke.get("golden_queries"):
         cmd += ["--golden-queries", smoke["golden_queries"]]
@@ -770,7 +794,10 @@ def gate_if_new(spec: dict, adapter, args) -> None:
                  f"{spec['code']} (Supabase unreachable: {exc}) — "
                  f"refusing to guess")
 
-    if not isinstance(check.rev_num, int):
+    # A Basic edition ("basic" upstream) is revision 0, as register stores it in hts_revisions: without this the gate
+    # could not compare it, and would roll the published Basic edition out again every night until Rev 1.
+    upstream_num = sail_revision_number(check.rev_id, check.rev_num)
+    if not isinstance(upstream_num, int):
         log(f"gate: upstream revision {check.rev_id!r} has non-numeric "
             f"rev_num — cannot compare, proceeding (register will validate)")
         gh_output(gate="proceed", reason=f"non-numeric rev_num {check.rev_num!r}",
@@ -779,7 +806,7 @@ def gate_if_new(spec: dict, adapter, args) -> None:
                   EFFECTIVE_DATE=check.effective_date)
         return
 
-    upstream = (check.year, check.rev_num)
+    upstream = (check.year, upstream_num)
     outputs = dict(REV_ID=check.rev_id, YEAR=check.year, REV_NUM=check.rev_num,
                    EFFECTIVE_DATE=check.effective_date)
     if registered is None:
