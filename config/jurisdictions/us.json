@@ -65,6 +65,7 @@
       }
     ],
     "prune_keep": 3,
+    "_comment_prune_keep": "A full US export or node map is pruned only when SAIL GTX's offline HTS history (server/data/hts/history/manifest.json) holds its edition; otherwise it is kept and the alarm raised (sail_gtx_commit.py).",
     "tag_name": "hts-{year}-rev{number}",
     "commit_message": "chore: HTS {year} Rev {number} dataset (effective {effective_date})"
   },

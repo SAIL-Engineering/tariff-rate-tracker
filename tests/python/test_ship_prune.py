@@ -53,6 +53,10 @@ def test_a_ship_keeps_every_chapter99_notes_file_and_still_prunes_the_rest(tmp_p
     for name in notes + [f"hts_2026_revision_{n}.json" for n in (21, 22, 23, 24)] \
             + [f"us_2026_rev_{n}.codes.json" for n in (21, 22, 23, 24)]:
         (data / name).write_text("{}\n")
+    # SAIL GTX's offline HTS history holds the revisions the prune removes (test_ship_history.py: what it keeps when not).
+    (data / "history").mkdir()
+    (data / "history" / "manifest.json").write_text(
+        '{"revisions": {"2026_rev_21": {}, "2026_rev_22": {}, "2026_rev_23": {}, "2026_rev_24": {}}}\n')
     for cmd in (["git", "init", "-q", "-b", "production"], ["git", "add", "-A"],
                 ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "seed"]):
         subprocess.run(cmd, cwd=sail, check=True)

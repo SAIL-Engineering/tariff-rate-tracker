@@ -40,12 +40,18 @@ Vercel on every deploy.
 
 --dest-path remains repeatable, and --prune-keep bounds how many revisions
 accumulate in each destination directory.
+
+Pruning never deletes a full US export or node map whose edition SAIL GTX's
+offline HTS history (server/data/hts/history/manifest.json) does not hold: the
+file stays and the alarm is raised (--alarm-file, which refresh.py turns into
+record_incomplete), so a revision is never lost from SAIL GTX.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -112,6 +118,38 @@ _RATES_DIR_RE = re.compile(r"^([a-z]{2})_(\d{4})_rev_(\d+)\.rates$")
 # (retention decision 2026-12-09), so the post-entry audit reads the notes of every revision it was ever shipped.
 
 
+# Where alarms go for the caller (refresh.py do_ship reads it and raises each through record_incomplete): one JSON
+# object per line, {"key": ..., "message": ...}. Unset when run by hand; alarms are printed either way.
+_ALARM_FILE: str | None = None
+
+
+def _alarm(key: str, message: str) -> None:
+    """A part of this ship that did not happen. The ship goes on; the caller raises the workflow's alarm."""
+    message = " ".join(message.split())
+    print(f"ALARM ({key}): {_redact(message)}", flush=True)
+    if _ALARM_FILE:
+        with open(_ALARM_FILE, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"key": key, "message": _redact(message)}) + "\n")
+
+
+def _history_edition(year: int, number: int) -> str:
+    """The offline HTS history's id for a revision SAIL GTX numbers (year, number): revision 0 is the Basic edition."""
+    return f"{year}_basic" if number == 0 else f"{year}_rev_{number}"
+
+
+def _history_editions(abs_dir: str) -> tuple[set[str], str | None]:
+    """The editions SAIL GTX's offline HTS history holds (<dir>/history/manifest.json), and why none when unreadable."""
+    path = os.path.join(abs_dir, "history", "manifest.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            revisions = json.load(fh).get("revisions")
+        if not isinstance(revisions, dict):
+            return set(), f"{path} lists no revisions"
+        return set(revisions), None
+    except (OSError, ValueError) as exc:
+        return set(), f"{os.path.basename(os.path.dirname(path))}/manifest.json is not readable ({type(exc).__name__})"
+
+
 def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list[str]:
     """Delete all but the `keep` most recent revision datasets in each directory
     touched by this commit, staging the deletions so they land atomically with
@@ -119,7 +157,12 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
 
     Ordering is by (year, revision) parsed from the filename — NOT lexical, which
     would sort revision_9 after revision_10. Chapter 99 notes files are never
-    pruned: no pattern here matches them."""
+    pruned: no pattern here matches them.
+
+    A full US export (hts_Y_revision_N.json) or US node map (us_Y_rev_N.codes.json)
+    is pruned only when SAIL GTX's offline HTS history (<dir>/history/manifest.json)
+    holds its edition. Otherwise it stays, and the alarm says which and why: once
+    deleted, that revision would be gone from SAIL GTX."""
     removed: list[str] = []
     for directory in sorted({os.path.dirname(d) for d in dest_paths if os.path.dirname(d)}):
         abs_dir = os.path.join(workdir, directory)
@@ -162,15 +205,35 @@ def _prune_old_revisions(workdir: str, dest_paths: list[str], keep: int) -> list
                 indexes.setdefault(rd.group(1) + ":rates-dir", []).append(
                     ((int(rd.group(2)), int(rd.group(3))), name))
 
-        series = list(datasets.values()) + list(indexes.values())
-        for group in series:
+        # The US dataset series ("us": legacy hts_* and prefixed us_* names) and the US node-map series ("us") are the
+        # ones the offline history must hold before a file of theirs goes.
+        series = [(key == "us", group) for key, group in datasets.items()] \
+            + [(key == "us", group) for key, group in indexes.items()]
+        held: tuple[set[str], str | None] | None = None
+        kept: list[tuple[str, str]] = []
+        for guarded, group in series:
             group.sort(reverse=True)
-            for _, name in group[keep:]:
+            for (year, number), name in group[keep:]:
                 rel = f"{directory}/{name}"
+                if guarded:
+                    held = held or _history_editions(abs_dir)
+                    edition = _history_edition(year, number)
+                    if edition not in held[0]:
+                        kept.append((rel, edition))
+                        print(f"kept: {rel} (the offline HTS history does not hold {edition})")
+                        continue
                 # a .rates chapter DIRECTORY prunes recursively
                 _run(["git", "rm", "--quiet", "-r", rel], cwd=workdir)
                 removed.append(rel)
                 print(f"pruned: {rel}")
+        if kept:
+            editions = sorted({e for _, e in kept})
+            why = held[1] if held and held[1] else f"{directory}/history/manifest.json does not list them"
+            _alarm("hts_history_prune", (
+                f"Kept {len(kept)} US file(s) the prune would have deleted ({', '.join(r for r, _ in kept)}): SAIL GTX's "
+                f"offline HTS history does not hold {', '.join(editions)} ({why}). Deleting them would remove those "
+                f"revisions from SAIL GTX. Append them (in SAIL GTX: `python3 scripts/pea/append-hts-history.py "
+                f"--catch-up --calendar <tariff-rate-tracker>/config/revision_dates.csv`); the next ship prunes them."))
     return removed
 
 
@@ -203,9 +266,13 @@ def main() -> None:
                         "~13.5 MB and lands fortnightly, so without this the target "
                         "repo grows ~350 MB/year of files nothing reads — both the "
                         "SPA and the server load exactly ONE revision at a time.")
+    p.add_argument("--alarm-file", default=None, metavar="PATH",
+                   help="Append each alarm as a JSON line here for the caller (refresh.py)")
     p.add_argument("--dry-run", action="store_true",
                    help="Clone + diff + write locally, but do not push")
     args = p.parse_args()
+    global _ALARM_FILE
+    _ALARM_FILE = args.alarm_file
 
     if args.source and not os.path.isfile(args.source):
         sys.exit(f"ERROR: source file not found: {args.source}")

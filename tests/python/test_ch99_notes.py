@@ -417,6 +417,9 @@ def test_the_ship_commits_exactly_the_revisions_files(tmp_path, monkeypatch, rev
     for n in (22, 23, 24):
         for name in (f"hts_2026_revision_{n}.json", f"us_2026_rev_{n}.codes.json", f"us_2026_rev_{n}.ch99_notes.json"):
             (hts / name).write_text(f'{{"rev": {n}}}\n')
+    # Its offline HTS history holds 22-24, so the prune may remove 22 (test_ship_history.py: what it keeps otherwise).
+    (hts / "history").mkdir()
+    (hts / "history" / "manifest.json").write_text(json.dumps({"revisions": {f"2026_rev_{n}": {} for n in (22, 23, 24)}}))
     for cmd in (["git", "init", "-q", "-b", "production"], ["git", "add", "-A"],
                 ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "seed"]):
         subprocess.run(cmd, cwd=sail, check=True)

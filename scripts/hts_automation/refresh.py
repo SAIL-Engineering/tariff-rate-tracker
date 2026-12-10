@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -664,7 +665,33 @@ def do_ship(spec: dict, ctx: RunCtx, args) -> None:
                             "chore: {jur} tariff {revision} artifacts"), ctx)]
     if args.dry_run:
         cmd += ["--dry-run"]
-    run(cmd, REGISTRY["ship"].exit_code)
+    # The parts of the ship that did not happen (a prune it kept back) come back as alarms; the ship itself goes on,
+    # and each is raised like an isolated part's failure.
+    fd, alarm_file = tempfile.mkstemp(prefix="ship-alarms-", suffix=".jsonl")
+    os.close(fd)
+    try:
+        run(cmd + ["--alarm-file", alarm_file], REGISTRY["ship"].exit_code)
+    finally:
+        for key, message in read_alarms(alarm_file):
+            record_incomplete(ctx, key, message)
+        Path(alarm_file).unlink(missing_ok=True)
+
+
+def read_alarms(path: str) -> list[tuple[str, str]]:
+    """The alarms sail_gtx_commit.py wrote (one JSON object per line); a line it could not finish is skipped."""
+    out = []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, dict) and item.get("key") and item.get("message"):
+                    out.append((str(item["key"]), str(item["message"])))
+    except OSError:
+        pass
+    return out
 
 
 def do_envvars(spec: dict, ctx: RunCtx, args) -> None:
