@@ -25,19 +25,21 @@ SCRIPT = "scripts/pea/append-hts-history.py"
 
 # SAIL GTX's append contract, stood in: --edition YYYY_rev_N (revision 0 is YYYY_basic), --effective-date,
 # --export (relative to the clone), optional --source-record; it adds <edition>.json.gz and a manifest entry. The
-# "fail" mode leaves partial output behind and exits 1, as a crash mid-write would.
+# "fail" mode leaves partial output behind and exits 1, as a crash mid-write would. It runs with no environment of the
+# ship's, so its log path and mode are written into it; each call logs its arguments, folder, environment and flags.
 STUB = textwrap.dedent("""\
     import json, os, re, sys
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-    with open(os.environ["HISTORY_STUB_LOG"], "a") as fh:
-        fh.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd()}) + "\\n")
+    with open(@LOG@, "a") as fh:
+        fh.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": dict(os.environ),
+                             "isolated": sys.flags.isolated, "home_exists": os.path.isdir(os.environ.get("HOME", ""))}) + "\\n")
     edition = re.sub(r"_rev_0$", "_basic", args["--edition"])
     history = "server/data/hts/history"
     manifest = json.load(open(f"{history}/manifest.json"))
     open(f"{history}/{edition}.json.gz", "wb").write(b"invented snapshot")
     manifest["revisions"][edition] = {"effective_date": args["--effective-date"], "file": f"{edition}.json.gz"}
     json.dump(manifest, open(f"{history}/manifest.json", "w"))
-    if os.environ.get("HISTORY_STUB_MODE") == "fail":
+    if @MODE@ == "fail":
         sys.stderr.write("ERROR: invented failure while writing the manifest\\n")
         sys.exit(1)
     print(f"{edition}: appended")
@@ -50,14 +52,12 @@ def git_env(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("SAIL_GTX_REPO_PAT", "invented-token")
-    monkeypatch.setenv("HISTORY_STUB_LOG", str(tmp_path / "stub.log"))
-    monkeypatch.delenv("HISTORY_STUB_MODE", raising=False)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     monkeypatch.setattr(sgc, "_ALARM_FILE", None)
     return tmp_path
 
 
-def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True, extra=()) -> Path:
+def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True, extra=(), mode="append") -> Path:
     """A SAIL GTX production branch: full US exports and node maps, its history manifest, its append script."""
     sail = root / "sail"
     hts = sail / D
@@ -73,7 +73,7 @@ def stand_in(root: Path, *, exports=(22, 23, 24), held=(22, 23, 24), script=True
             json.dumps({"revisions": {e if "_" in str(e) else f"2026_rev_{e}": {} for e in held}}))
     if script:
         (sail / SCRIPT).parent.mkdir(parents=True)
-        (sail / SCRIPT).write_text(STUB)
+        (sail / SCRIPT).write_text(STUB.replace("@LOG@", repr(str(root / "stub.log"))).replace("@MODE@", repr(mode)))
     for cmd in (["git", "init", "-q", "-b", "production"], ["git", "add", "-A"],
                 ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "seed"]):
         subprocess.run(cmd, cwd=sail, check=True)
@@ -141,9 +141,25 @@ def test_a_ship_appends_its_export_to_the_history_in_the_same_commit(git_env, mo
     assert seen["alarms"] == [] and seen["dirty"] == ""
 
 
-def test_a_history_failure_discards_its_output_alarms_and_still_ships(git_env, monkeypatch):
-    monkeypatch.setenv("HISTORY_STUB_MODE", "fail")
+def test_the_append_script_sees_none_of_the_ships_secrets(git_env, monkeypatch):
+    for name in ("SUPABASE_SERVICE_ROLE_KEY", "RAILWAY_TOKEN", "VERCEL_TOKEN", "PINECONE_API_KEY",
+                 "SAIL_GTX_API_AUTH_TOKEN", "GITHUB_ENV", "PYTHONPATH"):
+        monkeypatch.setenv(name, f"invented-{name.lower()}")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(git_env / "github_output"))
     sail = stand_in(git_env)
+    seen = ship(monkeypatch, git_env, sail)
+    [call] = seen["stub"]
+    # Only PATH, a UTF-8 locale, no bytecode and a HOME of its own; Python runs it isolated (-I).
+    assert set(call["env"]) == {"PATH", "LANG", "PYTHONDONTWRITEBYTECODE", "HOME"}
+    assert call["env"]["LANG"] == "C.UTF-8" and call["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert call["env"]["HOME"] != str(Path.home()) and call["home_exists"] and not Path(call["env"]["HOME"]).exists()
+    assert call["isolated"] == 1
+    assert not any("invented-" in value for value in call["env"].values())
+    assert "2026_rev_25" in seen["manifest"]["revisions"] and seen["alarms"] == []
+
+
+def test_a_history_failure_discards_its_output_alarms_and_still_ships(git_env, monkeypatch):
+    sail = stand_in(git_env, mode="fail")
     seen = ship(monkeypatch, git_env, sail)
     # The revision shipped (and Rev 22, which the history holds, was pruned); nothing of the failed append is in the
     # commit or left in the clone.

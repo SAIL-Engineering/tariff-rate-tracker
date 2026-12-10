@@ -161,6 +161,13 @@ def _git_quiet(cmd: list[str], cwd: str) -> None:
         print(f"warning: {' '.join(cmd)} failed: {_redact(r.stderr.strip())}", flush=True)
 
 
+def _appender_env(home: str) -> dict[str, str]:
+    """The whole environment SAIL GTX's append script runs with. It is code from SAIL GTX's branch, so it sees none of
+    this run's secrets (SAIL_GTX_REPO_PAT, the Supabase, Railway, Vercel and Pinecone keys, GITHUB_OUTPUT, GITHUB_ENV):
+    only PATH, a UTF-8 locale, no bytecode, and a HOME of its own that is removed after it."""
+    return {"PATH": os.environ.get("PATH") or os.defpath, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "HOME": home}
+
+
 def _extend_history(workdir: str, args) -> list[str]:
     """Run SAIL GTX's append script in the clone for the shipped US export; the history paths to commit.
 
@@ -171,7 +178,9 @@ def _extend_history(workdir: str, args) -> list[str]:
         print(f"history: {args.history_script} is not in the SAIL GTX clone; "
               f"the offline HTS history is not extended this ship", flush=True)
         return []
-    cmd = [sys.executable, script, "--edition", args.history_edition,
+    # -I: isolated (no PYTHON* variables, no user site, the script's own folder not put on sys.path; the append script
+    # adds its folder itself). -B: no bytecode written into the clone.
+    cmd = [sys.executable, "-I", "-B", script, "--edition", args.history_edition,
            "--effective-date", args.history_effective_date, "--export", args.history_export]
     if args.history_source_record and os.path.isfile(args.history_source_record):
         cmd += ["--source-record", os.path.abspath(args.history_source_record)]
@@ -180,9 +189,9 @@ def _extend_history(workdir: str, args) -> list[str]:
               f"the snapshot records the export's own hash and a null retrieval time", flush=True)
     print(f"$ {_redact(' '.join(cmd))}", flush=True)
     problem = None
+    home = tempfile.mkdtemp(prefix="sail-history-home-")
     try:
-        r = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=600,
-                           env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        r = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=600, env=_appender_env(home))
         if r.stdout:
             print(_redact(r.stdout), end="", flush=True)
         if r.returncode != 0:
@@ -193,6 +202,8 @@ def _extend_history(workdir: str, args) -> list[str]:
         problem = f"it ran past {exc.timeout:g} seconds and was stopped"
     except Exception as exc:  # noqa: BLE001 - the isolation boundary: nothing here may stop the ship
         problem = f"{type(exc).__name__}: {exc}"
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
     history = args.history_dir
     if problem is None:
         status = subprocess.run(["git", "status", "--porcelain", "--", history], cwd=workdir,
