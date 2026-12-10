@@ -412,6 +412,8 @@ def do_notes(spec: dict, ctx: RunCtx, args) -> None:
 
 
 CH99_NOTES_STEP = HERE / "ch99_notes_step.py"
+# Seconds the Chapter 99 part may take (a download and one pdftotext; seconds in practice) before it is stopped.
+CH99_NOTES_TIMEOUT = 900
 
 
 def build_chapter99_notes(ctx: RunCtx) -> bool:
@@ -427,12 +429,14 @@ def build_chapter99_notes(ctx: RunCtx) -> bool:
            "--notes-root", str(Path(ctx["notes_dir"]).parent)]
     print("  $ " + " ".join(cmd), flush=True)
     try:
-        proc = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, errors="replace")
+        proc = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, errors="replace", timeout=CH99_NOTES_TIMEOUT)
         sys.stderr.write(proc.stderr or "")
         said = [line.strip() for line in (proc.stderr or "").splitlines() if line.strip()]
         problem = None if proc.returncode == 0 else (said[-1] if said else f"exit {proc.returncode}")
         if problem is None and not out.is_file():
             problem = f"it exited 0 without writing {out.name}"
+    except subprocess.TimeoutExpired as exc:  # run() has already killed the step
+        problem = f"it ran past {exc.timeout:g} seconds and was stopped"
     except Exception as exc:  # noqa: BLE001 - the isolation boundary: nothing here may stop the rollout
         problem = f"{type(exc).__name__}: {exc}"
     if problem is None:

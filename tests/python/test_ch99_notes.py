@@ -278,6 +278,25 @@ def test_a_crashed_chapter99_step_leaves_no_file_to_ship(tmp_path, monkeypatch):
     assert "invented crash mid-write" in ctx["incomplete"]["ch99_notes_json"]
 
 
+def test_a_chapter99_step_that_runs_too_long_is_stopped_and_alarmed(tmp_path, monkeypatch):
+    spec = us_spec(monkeypatch, tmp_path)
+    ctx = us_ctx(spec)
+    ctx.artifact("ch99_notes_json").parent.mkdir(parents=True)
+    hang = tmp_path / "hang.py"
+    hang.write_text(textwrap.dedent("""\
+        import sys, time
+        out = sys.argv[sys.argv.index("--out") + 1]
+        open(out, "w").write('{"partial": ')
+        time.sleep(60)
+    """))
+    monkeypatch.setattr(refresh, "CH99_NOTES_STEP", hang)
+    monkeypatch.setattr(refresh, "CH99_NOTES_TIMEOUT", 1)
+    assert refresh.CH99_NOTES_TIMEOUT != 900  # the shipped limit, shortened for the test
+    assert refresh.build_chapter99_notes(ctx) is False
+    assert not ctx.artifact("ch99_notes_json").exists()
+    assert "it ran past 1 seconds and was stopped" in ctx["incomplete"]["ch99_notes_json"]
+
+
 # ─── Never in Pinecone; never demanded by the ship's preflight ───────
 
 def test_publish_notes_never_consumes_the_chapter99_file(tmp_path, monkeypatch):
