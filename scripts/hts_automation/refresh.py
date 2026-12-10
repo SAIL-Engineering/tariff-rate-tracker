@@ -68,7 +68,7 @@ BASIC_EDITION = re.compile(r"^\d{4}_basic$")
 
 
 def sail_revision_number(revision: str, number):
-    """The revision number SAIL GTX knows a revision by. A US Basic edition (2027_basic, numbered "basic" here) is
+    r"""The revision number SAIL GTX knows a revision by. A US Basic edition (2027_basic, numbered "basic" here) is
     revision 0 there: SAIL's hts_revisions stores it as 2027_rev_0, and its loaders build file names from
     /^(\d{4})_rev_(\d+)$/ (hts_2027_revision_0.json, us_2027_rev_0.codes.json). Any other number is unchanged."""
     return 0 if number == "basic" and BASIC_EDITION.match(str(revision)) else number
