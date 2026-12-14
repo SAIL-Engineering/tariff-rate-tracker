@@ -34,6 +34,7 @@ import {
   PARQUET_PATH,
   RATES_PROJECTION,
   loadKnownRatesCountries,
+  resolveRatesProjection,
 } from './server/db.js';
 import { getConfig } from './server/config.js';
 import { createGuardedPool } from './server/db-pool.js';
@@ -468,6 +469,10 @@ app.use(compressResponses());
 // requireAuth), so a route moved ahead of the gate stays signed in.
 registerShipmentRoutes(app, { connection: pickConn, requireAuth: requireSupabaseAuth });
 
+// A revision as the data names one ("2026_rev_24", "2025_basic"): it is written into the query, so nothing else is.
+const REVISION_NAME = /^[A-Za-z0-9_]{1,40}$/;
+const REVISION_REFUSED = 'revision must be a revision name (letters, digits and underscores)';
+
 // --- Rate lookup endpoint ---
 // Returns all revision periods for an HTS code + country pair.
 // Supports exact match and 8-digit prefix fallback.
@@ -488,6 +493,9 @@ app.get('/api/rates', requireSupabaseAuth, async (req, res) => {
     }
     if (country && !/^\d{1,6}$/.test(String(country))) {
       return res.status(400).json({ error: 'country must be a Census code (digits only)' });
+    }
+    if (revision && !REVISION_NAME.test(String(revision))) {
+      return res.status(400).json({ error: REVISION_REFUSED });
     }
 
     const cacheKey = ratesCacheKey({
@@ -682,6 +690,10 @@ app.get('/api/rates/arrow', requireSupabaseAuth, async (req, res) => {
     const cleanCode = String(hts10).replace(/\./g, '');
     if (!/^\d{4,10}$/.test(cleanCode)) {
       return res.status(400).json({ error: 'hts10 must contain only digits (4-10)' });
+    }
+
+    if (revision && !REVISION_NAME.test(String(revision))) {
+      return res.status(400).json({ error: REVISION_REFUSED });
     }
 
     // country can be a comma-separated list for multi-country queries
@@ -1208,9 +1220,16 @@ async function start() {
   });
 }
 
-// The tests drive `app` without a database (TARIFF_API_NO_START=1); everywhere
-// else, importing this file starts the server, as before.
+// The tests drive `app` without a database (TARIFF_API_NO_START=1), or over database sessions they open (serveFrom);
+// everywhere else, importing this file starts the server, as before.
 export { app };
+
+/** For the tests: answer from these opened sessions (each with `rates` and `product_base_rates`), as start() does. */
+export async function serveFrom(connections) {
+  await resolveRatesProjection(connections[0]);
+  pool = createGuardedPool({ connections, openConnection: null });
+  knownRatesCountries = await loadKnownRatesCountries(connections[0]);
+}
 
 if (process.env.TARIFF_API_NO_START !== '1') {
   start().catch(err => {

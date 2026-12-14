@@ -149,7 +149,7 @@ export const RATES_COLUMNS = [
 // initDatabase() runs this is the optimistic full list.
 export let RATES_PROJECTION = RATES_COLUMNS.join(', ');
 
-async function resolveRatesProjection(connection) {
+export async function resolveRatesProjection(connection) {
   const available = await ratesColumnSet(connection);
   const present = RATES_COLUMNS.filter((c) => available.has(c));
   const missing = RATES_COLUMNS.filter((c) => !available.has(c));
