@@ -2844,10 +2844,11 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     TRUE ~ 'other_ch99'
   )
 
-  s301_status <- ifelse(r301 > EPS, 'active', 'not_applicable')
+  origin301 <- c301 %in% names(S301_ORIGIN_ACTION_COUNTRIES)
+  s301_status <- ifelse(r301 > EPS | origin301, 'active', 'not_applicable')
   s301_reason <- dplyr::case_when(
-    r301 <= EPS ~ NA_character_,
     c301 %in% '9903.89.01' ~ 's301_nicaragua',
+    r301 <= EPS ~ NA_character_,
     TRUE ~ 's301_active')
 
   fent_status <- ifelse(rfent > EPS, 'active', 'not_applicable')
@@ -3130,7 +3131,7 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     req_inputs = ifelse(conditional301,'"section301_product_description_match"',''),
     scope_cite = ifelse(unstated301, 's301_9903_91_05_increase', NA_character_),
     rate_type = 'surcharge', stacking_class = 'additive',
-    keep = r301 > EPS
+    keep = r301 > EPS | origin301
   )
   # Section 301 note 52 (forced labor): the unclaimed entry's rate, with the
   # published cap where the tier is "net of MFN" (10% / 12.5% including the
@@ -4830,7 +4831,11 @@ resolve_ch99_codes <- function(rates, ch99_data,
       rep(NA_character_, nrow(rates))
     }
     .c301 <- if (length(codes_301) == 1) codes_301 else NA_character_
-    rates$ch99_code_301 <- if_else(rates$rate_301 > 0,
+    # An origin action's modeled rate is scaled by preference use, to 0 where all
+    # of that trade claims CAFTA-DR. The unclaimed entry still owes the heading.
+    .origin301 <- .src301 %in% names(S301_ORIGIN_ACTION_COUNTRIES) &
+      if ('statutory_rate_301' %in% names(rates)) coalesce(rates$statutory_rate_301 > 0, FALSE) else FALSE
+    rates$ch99_code_301 <- if_else(rates$rate_301 > 0 | .origin301,
                                    coalesce(.src301, .c301), NA_character_)
     .n_na_301 <- sum(rates$rate_301 > 0 & is.na(rates$ch99_code_301))
     .n_fwd_301 <- sum(rates$rate_301 > 0 & !is.na(.src301))

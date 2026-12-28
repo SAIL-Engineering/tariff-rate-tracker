@@ -137,6 +137,17 @@ run_test('it is owed on top of everything, and only by Nicaragua', {
   stopifnot(abs(apply_stacking_rules(row)$total_rate - c(0.515, 0.415)) < 1e-12)
 })
 
+run_test('an unclaimed entry still names the heading where all of the trade claims CAFTA-DR', {
+  x <- enforce_rate_schema(tibble(hts10 = '6109100012', country = '2190', revision = 'r', base_rate = 0, rate_301 = 0,
+                                  statutory_rate_301 = 0.10, ch99_src_301 = '9903.89.01'))
+  x <- suppressMessages(resolve_ch99_codes(x, tibble(ch99_code = c('9903.89.01', '9903.88.01'), rate = c(0, 0.25))))
+  stopifnot(x$ch99_code_301 == '9903.89.01')
+  rule <- jsonlite::fromJSON(attach_duty_provenance(x)$ch99_rules_json)
+  stopifnot(rule$program == 's301_nicaragua', rule$status == 'applied', rule$statutory_rate == 0.10)
+  x$ch99_src_301 <- '9903.88.01'; x$statutory_rate_301 <- 0
+  stopifnot(is.na(suppressMessages(resolve_ch99_codes(x, tibble(ch99_code = c('9903.89.01', '9903.88.01'), rate = c(0, 0.25))))$ch99_code_301))
+})
+
 message('\n--- Duties a row cannot price ---')
 
 row <- function(...) enforce_rate_schema(tibble(hts10 = '8541430010', country = '5800', revision = 'r', base_rate = 0,
