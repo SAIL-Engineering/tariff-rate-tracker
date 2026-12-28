@@ -213,7 +213,7 @@ section_232_headings:
     # `prefixes` states the duty as a rule that needs that fact and carries no
     # total; an empty list applies the duty to the whole number.
     needs_fact:
-      prefixes: []
+      prefixes: ['9403608093', '9403910080']
       required_shipment_facts: [is_kitchen_cabinet_vanity_or_part]
       scope_source: 'HTSUS chapter 99 U.S. note 37(f)-(g); heading 9903.76.04'
       scope_default: potential
