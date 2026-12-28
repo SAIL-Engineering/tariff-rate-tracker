@@ -225,6 +225,12 @@ def auto_clear_needs_review(csv_path: Path, dry_run: bool = False) -> int:
     return cleared
 
 
+def awaiting_review(csv_path: Path, after: str) -> list[dict]:
+    """The editions dated after `after` that still wait for a person's effective date, oldest first."""
+    return [r for r in _sort_by_date(_read_rows(csv_path))
+            if (r.get("needs_review") or "").upper() == "TRUE" and (r.get("effective_date") or "") > after]
+
+
 # ─── latest (latest_revision.R) ──────────────────────────────────────
 
 def latest_revision(csv_path: Path, override: str | None = None) -> dict:
@@ -343,6 +349,14 @@ def _validate(path: Path, fmt: str) -> bool:
         header = fh.readline()
     cols = [c.strip().strip('"') for c in header.split(",")]
     return all(c in cols for c in ("HTS Number", "Description", "Indent"))
+
+
+def export_problem(path: Path, fmt: str, min_size_mb: float = 1.0) -> str | None:
+    """Why a file on disk is not the export its name says, or None. A download is checked as it arrives; this checks
+    one a person placed (docs/hts-revision-rollout.md, section 13), where a saved error page looks the same."""
+    if path.stat().st_size < min_size_mb * 1024 * 1024:
+        return f"too small for an HTS export ({path.stat().st_size:,} bytes)"
+    return None if _validate(path, fmt) else f"not a {fmt.upper()} export (a saved web page?)"
 
 
 def source_record_path(dest: Path) -> Path:

@@ -257,7 +257,7 @@ jobs:
               : held
               ? `Run: ${runUrl}\n\n${held}\n\nThe published revision is still serving, so ${{ matrix.jurisdiction }} rates are as old as that revision. The leg goes green by itself once the publisher posts a usable release.`
               : unread
-              ? `Run: ${runUrl}\n\n${unread}\n\nNothing was published and the published revision is still serving. The leg goes green by itself once the source answers. A US edition can be placed by hand meanwhile: docs/hts-revision-rollout.md, "When USITC refuses".`
+              ? `Run: ${runUrl}\n\n${unread}\n\nNothing was published and the published revision is still serving. The leg goes green by itself once the source answers. A US edition can be placed by hand meanwhile: docs/hts-revision-rollout.md, section 13.`
               : onlyIncomplete
               ? `Run: ${runUrl}\n\n${incomplete}\n\nEvery other step of the run completed and shipped; the leg is red only for this.`
               : `Run: ${runUrl}\n\nThe automated ${{ matrix.jurisdiction }} HTS revision rollout failed. Env vars were rolled back if a snapshot existed (US); the Pinecone namespace + Supabase row may need manual inspection. Resume locally with:\n\n    python3 scripts/hts_automation/refresh.py -j ${{ matrix.jurisdiction }} --from-step <step>`

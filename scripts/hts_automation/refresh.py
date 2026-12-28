@@ -849,6 +849,12 @@ def gate_if_new(spec: dict, adapter, args) -> None:
     import upstream_reads
     upstream_reads.record_read(spec["code"], _today())
     gh_output(upstream_read=_today().isoformat())
+    review = (check.extras or {}).get("review")
+    if review:
+        print(f"::error title=HTS {spec['code']} edition waits for a date::{review}")
+        step_summary(f"### {spec['code']}: an edition waits for its effective date\n\n{review}\n")
+        gh_output(gate="review", reason=review)
+        sys.exit(f"ERROR: {review}")
 
     if check.status == "in_progress":
         print(f"::warning title=HTS {spec['code']} release in progress::"

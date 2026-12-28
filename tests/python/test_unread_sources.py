@@ -37,9 +37,7 @@ GREEN_WORDS = re.compile(r"up to date|nothing to do|nothing new", re.I)
 
 @pytest.fixture(autouse=True)
 def store(tmp_path, monkeypatch):
-    """The record of reads in a temporary folder, today's date fixed, Supabase never asked."""
-    monkeypatch.setattr(upstream_reads, "BASELINE", tmp_path / "upstream_last_read.json")
-    monkeypatch.setattr(upstream_reads, "NIGHTLY_DIR", tmp_path / ".upstream-reads")
+    """Today's date fixed, Supabase never asked (conftest keeps the record of reads in tmp_path)."""
     monkeypatch.setattr(refresh, "_today", lambda: TODAY)
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out"))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
@@ -124,6 +122,24 @@ def test_the_us_gate_is_up_to_date_only_after_reading_usitc(store, monkeypatch, 
     assert "up to date" in capsys.readouterr().out
     assert "upstream_read=2026-12-28" in _out(store)
     assert upstream_reads.last_read("US") == TODAY
+
+
+def test_a_basic_edition_released_in_december_is_never_hidden_by_the_old_one(store, monkeypatch, capsys):
+    """USITC released the Basic editions of 2023 to 2026 in the last days of the year before. Such a row waits for a
+    person (its year is not its date's), and the gate went on to compare the old edition with itself."""
+    listed = [{"name": n, "releaseStartDate": d, "status": "x"} for n, d in (("2026HTSRev24", "12/07/2026"), ("2027HTSBasic", "12/31/2026"))]
+    adapter, _ = _usitc_answers(monkeypatch, store, json.dumps(listed).encode())
+    code, message = _gate("US", adapter)
+    assert code == 1
+    assert "2027_basic (released 2026-12-31)" in message and "config/revision_dates.csv" in message
+    assert not GREEN_WORDS.search(message + _out(store))
+    assert "gate=review" in _out(store) and upstream_reads.last_read("US") == TODAY
+    capsys.readouterr()
+    # Dated and cleared by a person, it is rolled out.
+    csv = usitc_native.CSV_PATH
+    csv.write_text(re.sub(r"2027_basic,.*", "2027_basic,2027-01-01,NA,NA,NA,NA,FALSE,NA,NA,NA,NA,NA,NA", csv.read_text()))
+    assert _gate("US", adapter)[0] is None
+    assert "NEW revision 2027_basic" in capsys.readouterr().out
 
 
 def test_a_rollout_that_was_to_ask_usitc_stops_and_names_the_way_round(store, monkeypatch):

@@ -25,6 +25,7 @@ MotherDuck integration — [MOTHERDUCK.md](MOTHERDUCK.md); provenance bundles �
 10. [Verifying success](#10-verifying-success)
 11. [Security notes](#11-security-notes)
 12. [What changed in this automation](#12-what-changed-in-this-automation)
+13. [When USITC refuses](#13-when-usitc-refuses)
 
 ---
 
@@ -341,6 +342,8 @@ prints as `JSON_PATH`.)
 | Step 8 `Railway GraphQL: [{"message": "Not Authorized"…}]` | A Railway **project token** sent with `Authorization: Bearer` (project tokens use `Project-Access-Token`), or a token without access to the project | Auto-handled now (the script falls back to `Project-Access-Token`); if it still fails on **both** styles, the token can't access the project/environment — check `RAILWAY_*_ID` point at the right service+production env, or use a SAIL-Team-scoped account token |
 | Step 8 sets the `VITE_HTS_REVISION_*` vars but **not** `RAGIE_DOCUMENT_ID` | Older behavior — `set` only handled the revision vars | Pass `--ragie-partition us_hts_<year>_latest` (now wired into the pipeline); or `--ragie-document-id <uuid>` |
 | Step 8 `no documents found in Ragie partition` | Step 5 didn't complete, or wrong partition name | Confirm step 5 ran (`ragie_sync.py list --partition us_hts_<year>_latest`); check the partition year |
+| The US leg is red with `the source could not be read` | USITC refused or did not answer; whether a newer edition exists is unknown | Nothing to repair here: it goes green when USITC answers. To bring an edition in meanwhile, [section 13](#13-when-usitc-refuses) |
+| The US leg is red with `waits for its effective date` | USITC lists an edition the automation will not date by itself (a Basic edition released in December) | Add its row to `config/revision_dates.csv` as in [section 13](#13-when-usitc-refuses), step 2, and commit it |
 | Smoke test reports the app still on the old revision | Railway/Vercel redeploy still in flight | Wait ~1 min for the redeploy, then re-run `smoke_test.py --year <Y> --rev-num <N>` |
 | Vercel env update 403 / unauthorized | `VERCEL_TOKEN` not scoped to the team owning the project, or missing `VERCEL_TEAM_ID` | Recreate the token scoped to the team; set `VERCEL_TEAM_ID` |
 | Duty calculator shows no data / old rates after deploy | Phase B skipped — MotherDuck `rates` table not updated | `cd frontend && npm run db:push-to-cloud -- --revision <id>` |
@@ -425,3 +428,66 @@ Recent fixes baked into the scripts above (so future rollouts "just work"):
 - **Year-generalized partition.** Steps 5/6/8 use `us_hts_${YEAR}_latest` instead of
   a hardcoded `us_hts_2026_latest`, so a new HTS year rolls to a new partition
   automatically (the app reads it from Supabase).
+
+---
+
+## 13. When USITC refuses
+
+From 2026-12-14 USITC answered GitHub's runners 403, and on 2026-12-28 the laptop too. The nightly's US leg is then red
+and says when USITC was last read. An edition can still be rolled out from files saved in a browser. The example is the
+2027 Basic edition; for a revision write `2027_rev_1` (files `hts_2027_revision_1_json.json`, `hts_2027_revision_1_csv.csv`).
+
+**0. Ask once first.** If USITC answers this computer again, `scripts/hts_automation/run_locally.sh` does everything and
+none of the steps below are needed:
+
+```bash
+python3 scripts/hts_automation/check_upstream.py -j US
+```
+
+**1. Save the two exports in your browser, then move them to these names:**
+
+| Address | Save as |
+|---------|---------|
+| `https://www.usitc.gov/sites/default/files/tata/hts/hts_2027_basic_edition_json.json` | `data/hts_archives/hts_2027_basic.json` |
+| `https://www.usitc.gov/sites/default/files/tata/hts/hts_2027_basic_edition_csv.csv` | `data/hts_archives_csv/hts_2027_basic.csv` |
+
+USITC posts them days after an edition becomes current. The archive list has the links too:
+`https://www.usitc.gov/harmonized_tariff_information/hts/archive/list`. A saved error page is refused by name in step 4.
+An export of the wrong edition is not: nothing inside the file says which edition it is, so check its name.
+
+**2. Give the edition its effective date** (one row at the end of `config/revision_dates.csv`; skip it if the row is there
+with `needs_review` FALSE):
+
+```bash
+echo '2027_basic,2027-01-01,NA,NA,NA,NA,FALSE,NA,NA,NA,NA,NA,NA' >> config/revision_dates.csv
+```
+
+**3. Save the legal notes**, 99 PDFs from hts.usitc.gov. SAIL GTX classifies with them, so an edition is not published
+without them. This lists each address, the file it belongs in, and what is still missing; run it again until none is:
+
+```bash
+python3 scripts/hts_automation/build_hts_notes.py --revision 2027_basic --list-sources
+```
+
+A PDF in the wrong chapter's place stops step 4, and so does a page that is not a PDF. The edition of chapters 1 to 98 is
+not checked, so open the listed addresses, which name it. Chapter 99's own header is checked.
+
+**4. Rehearse, then roll out.** The first command publishes nothing; the second is the rollout itself:
+
+```bash
+scripts/hts_automation/run_locally.sh --skip-scrape --revision 2027_basic --until verify
+scripts/hts_automation/run_locally.sh --skip-scrape --revision 2027_basic
+```
+
+`--skip-scrape` is what keeps USITC from being asked. If `verify` refuses a real restructure, look at the diff it wrote,
+then add `--allow-large-diff`.
+
+**5. Commit what the workflow would have**, so the nightly knows the edition:
+
+```bash
+git add config/revision_dates.csv data/hts_notes/2027_basic/*.manifest.json
+git commit -m "data: US HTS 2027 Basic (effective 2027-01-01)"
+```
+
+The duty rates are separate: phases A (from step 4) and B of [section 1](#1-the-full-sequence-discovery--deploy), which
+read the same `data/hts_archives/hts_2027_basic.json`.
