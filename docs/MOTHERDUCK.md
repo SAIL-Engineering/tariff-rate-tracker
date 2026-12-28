@@ -149,6 +149,8 @@ The sync CLI has two modes, both operating on the **local** parquet and writing 
 | **Full rebuild** (default, no `--revision` flag) | `CREATE OR REPLACE TABLE rates AS SELECT * FROM read_parquet('<first partition>')`, then `INSERT INTO rates` for every subsequent revision partition. Full overwrite — the table is dropped and rebuilt. | After a schema change; after regenerating all revisions; on initial setup. Requires `--confirm-drop`. |
 | **Incremental** (`--revision <name>`) | `BEGIN; DELETE FROM rates WHERE revision = '<name>'; INSERT INTO rates SELECT * FROM read_parquet('<that partition>'); COMMIT`. Replaces exactly one revision's rows in place. | After regenerating a single revision partition; most dev loops. Transactional — rolls back on failure. |
 
+Revisions named together with `--only-revisions a,b` (up to four) go live in **one transaction**: a new revision shortens the one before it, and replaced one after the other they leave days with no rows, which SAIL reads as "no rate". Name every revision whose rows or windows changed. A longer list is one transaction per revision. `--withdraw <revision>` deletes a revision in the same transaction that puts the earlier partition of its neighbour back: the undo.
+
 There is no "append only new rows" mode because revisions are idempotent snapshots, not incremental diffs. If the R pipeline re-emits `revision=2025_rev_25`, that partition is rewritten wholesale — the cloud table follows the same semantic via the `--revision` path.
 
 ## Data flow

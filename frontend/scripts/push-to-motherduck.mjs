@@ -35,6 +35,7 @@ import { getMotherDuckDatabase } from '../server/config.js';
 import { preflightPartitionIntervals } from '../server/revision-intervals.js';
 import { reclusterRatesByPartition } from '../server/rates-recluster.js';
 import { ensureRatesColumns } from '../server/rates-columns.js';
+import { replaceRevisions, swapInTable, TOGETHER_MAX } from '../server/rates-replace.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '..', '..', '.env') });
@@ -95,9 +96,8 @@ async function dropProductBaseRatesIfPresent(conn) {
 // to be broken by batching.
 //
 // Atomicity: build into product_base_rates_new, then DROP+RENAME. Live
-// API queries see the old table for the entire build, with a brief
-// sub-second swap window at the end (same pattern as
-// reclusterRatesByPartition).
+// API queries see the old table for the entire build; the swap is one
+// transaction (swapInTable).
 async function rebuildProductBaseRatesBatched(conn) {
   log('exec.product_base_rates.start');
   const available = await ratesColumnSet(conn);
@@ -136,8 +136,10 @@ async function rebuildProductBaseRatesBatched(conn) {
     });
   }
 
-  await dropProductBaseRatesIfPresent(conn);
-  await conn.run('ALTER TABLE product_base_rates_new RENAME TO product_base_rates');
+  await swapInTable(conn, {
+    from: 'product_base_rates_new', to: 'product_base_rates', log,
+    drop: () => dropProductBaseRatesIfPresent(conn),
+  });
   log('exec.product_base_rates.done');
 }
 
@@ -364,16 +366,11 @@ function matchRevisions(allRevisions, tokens) {
   );
 }
 
-// Replace a SET/range of revisions in one run (e.g. an older-year backfill),
-// then rebuild product_base_rates exactly ONCE at the end. Each revision's
-// rows are replaced transactionally (BEGIN/DELETE/INSERT/COMMIT) so a failure
-// on one revision rolls that revision back without touching the others. The
-// existing rows of every revision NOT in the set are left completely untouched.
-//
-// Why one rebuild at the end: rebuildProductBaseRatesBatched() rebuilds the
-// whole materialized table (batched per-revision for memory safety), so calling
-// it after every revision — as the single-revision path does — would repeat the
-// full rebuild N times. We load all partitions first, then rebuild once.
+// Replace a SET/range of revisions in one run, then rebuild product_base_rates
+// exactly ONCE at the end (it covers every revision, so once is enough). Up to
+// TOGETHER_MAX revisions go live in a single transaction; a longer backfill is
+// one transaction per revision (server/rates-replace.js says why). The rows of
+// every revision NOT in the set are left untouched.
 async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns, withdraw = [] }) {
   if (revisions.length === 0) {
     fail('--only-revisions matched no local partitions under ' + PARQUET_PATH);
@@ -387,6 +384,7 @@ async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns, wit
     first: revisions[0],
     last: revisions[revisions.length - 1],
     revisions,
+    transactions: revisions.length <= TOGETHER_MAX ? 1 : revisions.length,
     ...(withdraw.length ? { withdraw } : {}),
   });
 
@@ -400,49 +398,14 @@ async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns, wit
     return;
   }
 
-  let totalDelta = 0;
-  for (let i = 0; i < revisions.length; i++) {
-    const revision = revisions[i];
-    if (!/^[a-zA-Z0-9_]+$/.test(revision)) {
-      fail(`invalid revision value "${revision}" (must match [a-zA-Z0-9_]+)`);
-    }
+  for (const revision of revisions) {
     const dir = path.join(PARQUET_PATH, `revision=${revision}`);
-    if (!fs.existsSync(dir)) {
-      fail(`revision partition directory not found: ${dir}`);
-    }
-    const before = await count(conn, `WHERE revision = '${revision}'`);
-    log('exec.incremental.start', { revision, index: i + 1, of: revisions.length });
-    try {
-      await conn.run('BEGIN');
-      if (i === 0) for (const gone of withdraw) await conn.run(`DELETE FROM rates WHERE revision = '${gone}'`);
-      await conn.run(`DELETE FROM rates WHERE revision = '${revision}'`);
-      await conn.run(`
-        INSERT INTO rates BY NAME
-        SELECT * FROM read_parquet('${revisionGlob(revision)}', hive_partitioning = true, union_by_name = true)
-      `);
-      await conn.run('COMMIT');
-    } catch (err) {
-      try {
-        await conn.run('ROLLBACK');
-      } catch {
-        // swallow rollback errors — the outer error is what matters
-      }
-      throw err;
-    }
-    const after = await count(conn, `WHERE revision = '${revision}'`);
-    totalDelta += after - before;
-    log('exec.incremental.done', {
-      revision,
-      index: i + 1,
-      of: revisions.length,
-      rows_after: after,
-      delta: after - before,
-    });
+    if (!fs.existsSync(dir)) fail(`revision partition directory not found: ${dir}`);
   }
-  log('exec.incremental_many.loaded', {
-    revisions: revisions.length,
-    total_delta: totalDelta,
-  });
+  await replaceRevisions(conn, revisions, revisionGlob, { withdraw, log });
+  for (const revision of [...revisions, ...withdraw]) {
+    log('exec.incremental.done', { revision, rows_after: await count(conn, `WHERE revision = '${revision}'`) });
+  }
 
   // Rebuild the materialized product_base_rates ONCE (covers all revisions).
   await rebuildProductBaseRatesBatched(conn);
