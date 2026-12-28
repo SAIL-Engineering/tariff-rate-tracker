@@ -244,7 +244,8 @@ export_statutory_rates <- function(snapshot, policy_params, output_dir, ch99_dat
         # 2026-01-16) had no gate entry here, so the program bypassed the Ch99
         # activation check entirely and stayed "active" on revisions that
         # predate it. The sibling list in 06_calculate_rates.R already had it.
-        semiconductors   = s232_rates_check$semi_rate > 0
+        semiconductors   = s232_rates_check$semi_rate > 0,
+        polysilicon      = '9903.45.40' %in% ch99_data$ch99_code
       )
     }
   }

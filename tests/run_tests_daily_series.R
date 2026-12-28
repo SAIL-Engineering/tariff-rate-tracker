@@ -118,7 +118,7 @@ run_test('final valid_until equals horizon', {
 run_test('series_horizon parsed from YAML', {
   pp <- load_policy_params()
   stopifnot(!is.null(pp$SERIES_HORIZON_END))
-  stopifnot(pp$SERIES_HORIZON_END == as.Date('2026-12-31'))
+  stopifnot(pp$SERIES_HORIZON_END == as.Date('2027-12-31'))
 })
 
 
@@ -692,7 +692,8 @@ run_test('all policy_params heading names have matching gates', {
   # `semiconductors` gate in generate_etrs_config.R (upstream d6c0c3b8).
   heading_gates <- c('autos_passenger', 'autos_light_trucks', 'auto_parts',
                      'copper', 'softwood', 'wood_furniture', 'kitchen_cabinets',
-                     'mhd_vehicles', 'mhd_parts', 'buses', 'semiconductors')
+                     'mhd_vehicles', 'mhd_parts', 'buses', 'semiconductors',
+                     'polysilicon')
 
   config_names <- names(s232_headings)
   missing_gates <- config_names[!config_names %in% heading_gates]
@@ -711,7 +712,8 @@ run_test('autos_light_trucks key exists in heading_gates (not autos_light)', {
   # `semiconductors` gate in generate_etrs_config.R (upstream d6c0c3b8).
   heading_gates <- c('autos_passenger', 'autos_light_trucks', 'auto_parts',
                      'copper', 'softwood', 'wood_furniture', 'kitchen_cabinets',
-                     'mhd_vehicles', 'mhd_parts', 'buses', 'semiconductors')
+                     'mhd_vehicles', 'mhd_parts', 'buses', 'semiconductors',
+                     'polysilicon')
   stopifnot('autos_light_trucks' %in% heading_gates)
   stopifnot(!'autos_light' %in% heading_gates)
 })
