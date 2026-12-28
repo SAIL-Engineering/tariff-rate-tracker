@@ -6,9 +6,11 @@
 // production reader:
 //
 //   npx tsx <tracker>/scripts/check_rates_windows.mts                     production
-//   npx tsx <tracker>/scripts/check_rates_windows.mts --parquet <folder>  built rows, before a push
+//   npx tsx <tracker>/scripts/check_rates_windows.mts --parquet <folder> [--saved <folder>]  built rows, before a push
 //
-// The folder holds revision=<name>/*.parquet. Exits 1 if any check fails.
+// Each folder holds revision=<name>/*.parquet. --saved is the Revision 23 the push
+// replaces: every total that moves against it must be one this build means to move.
+// Exits 1 if any check fails.
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,8 +21,9 @@ const load = (p: string) => import(pathToFileURL(path.join(server, 'src', p)).hr
 const { findRateForDate } = await load('shared/duty/tariffCalculator.ts');
 
 const args = process.argv.slice(2);
-const parquet = args[0] === '--parquet' ? path.resolve(args[1] ?? '') : null;
-if (args.length && !parquet) throw new Error('Usage: check_rates_windows.mts [--parquet <folder>]');
+const parquet = args[0] === '--parquet' && args[1] ? path.resolve(args[1]) : null;
+const saved = parquet && args[2] === '--saved' && args[3] ? path.resolve(args[3]) : null;
+if (args.length !== (saved ? 4 : parquet ? 2 : 0)) throw new Error('Usage: check_rates_windows.mts [--parquet <folder> [--saved <folder>]]');
 
 type Row = Record<string, any>;
 let read: (sql: string) => Promise<Row[]>;
@@ -75,6 +78,7 @@ const goods: Array<[string, string, string]> = [
   ['9403608093', '5520', 'other wooden furniture, Vietnam (9903.76.03 or .04)'],
   ['8542310040', '5700', 'processors, China (9903.91.05)'],
   ['8541430010', '5800', 'solar modules, South Korea (polysilicon)'],
+  ['2804610000', '5880', 'high-purity silicon, Japan (9903.45.41 or .43)'],
   ['8471300100', '5880', 'laptops, Japan (nothing dated)'],
 ];
 const pairs = goods.map(([h, c]) => `('${h}','${c}')`).join(',');
@@ -107,12 +111,33 @@ for (const [h, c, code] of [['8716390090', '5700', '9903.91.12'], ['8716905060',
   check(before.total_rate != null && !rules(before).some((x) => x.ch99_code === code) && near(after.rate_s301_maritime, 0) && after.total_rate == null && asks(after, code),
     `maritime ${code} on ${h} from ${c}: a total to Jan 9; from Jan 10 it asks, states no total and adds nothing`);
 }
+const silicon = r('2804610000', '5880', '2027-01-01');
+check(near(silicon.rate_232, 0) && silicon.total_rate == null && asks(silicon, '9903.45.41'), 'high-purity silicon, Japan: asks its form and whether it is polysilicon, no total, no 15%');
 const table = r('9403608093', '5520', '2027-01-01');
 const applied = near(table.rate_232, 0.5) && table.total_rate != null, asked = near(table.rate_232, 0) && table.total_rate == null && asks(table, '9903.76.03');
 check(applied !== asked, `other wooden furniture, Vietnam, Jan 1: ${asked ? 'asks if it is a cabinet, no total' : 'the cabinet duty applies to the whole number, 50%'}`);
 check(r('8542310040', '5700', '2027-06-22').total_rate != null && r('8542310040', '5700', '2027-06-23').total_rate == null, 'processors, China: a total to Jun 22, none stated from Jun 23 (increase not yet announced)');
 check(!r('8541430010', '5800', '2026-12-03').ch99_code_232 && r('8541430010', '5800', '2026-12-04').ch99_code_232 === '9903.45.41'
   && r('8541430010', '5800', '2027-01-01').total_rate == null, 'solar modules, South Korea: 9903.45.41 from Dec 4, no total without the watts');
+
+// 3. The whole table against the rows it replaces, through the first Revision 24 window.
+if (saved) {
+  for (const [day, was] of [['2026-11-10', '2026-11-10'], ['2026-11-12', '2026-11-12'], ['2026-12-04', '2026-11-12']]) {
+    const [t] = await read(`WITH o AS (SELECT hts10, country, total_rate, ch99_code_232 FROM read_parquet('${saved}/revision=2026_rev_23/*.parquet') WHERE valid_from = '${was}'),
+        n AS (SELECT hts10, country, total_rate, ch99_code_232 FROM rates WHERE valid_from = '${day}' AND revision <> '2026_rev_22'),
+        j AS (SELECT hts10, country, o.hts10 IS NULL AS added, n.hts10 IS NULL AS gone,
+            (o.total_rate IS NULL) <> (n.total_rate IS NULL) OR coalesce(abs(o.total_rate - n.total_rate) > 1e-9, false) AS moved,
+            (o.ch99_code_232 = n.ch99_code_232 AND n.ch99_code_232 BETWEEN '9903.76.20' AND '9903.76.24')
+              OR (hts10 IN ('9403608093', '9403910080') AND n.total_rate IS NULL)
+              OR ('${day}' >= '2026-12-04' AND regexp_matches(hts10, '^(28046100|3818000020|3818000040|3818000045|3818000050|3818000091|85414200|85414300)')) AS meant
+          FROM o FULL JOIN n USING (hts10, country))
+      SELECT count(*)::INTEGER AS n, (count(*) FILTER (added OR gone))::INTEGER AS unpaired, (count(*) FILTER (moved))::INTEGER AS moved,
+        (count(*) FILTER (moved AND NOT coalesce(meant, false)))::INTEGER AS surprises,
+        (list(hts10 || ' ' || country) FILTER (moved AND NOT coalesce(meant, false)))[1:5]::VARCHAR AS examples FROM j`);
+    check(t.n > 0 && t.unpaired === 0, `${day}: the same products and origins as the saved rows (${t.n}, ${t.unpaired} unpaired)`);
+    check(t.surprises === 0, `${day}: ${t.moved} totals move, ${t.surprises ? `${t.surprises} of them not meant to: ${t.examples}` : 'each one meant to (wood, polysilicon)'}`);
+  }
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

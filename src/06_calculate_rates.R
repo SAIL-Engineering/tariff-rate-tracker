@@ -2046,18 +2046,20 @@ calculate_rates_for_revision <- function(
     }
   }
 
-  # Cabinet provisions the config says to ask about: the duty leaves the rate and
-  # becomes a rule that needs the fact, before the forced-labor and Brazil steps
-  # read this article as one Section 232 covers.
-  cabinet_ask <- unlist(s232_headings$kitchen_cabinets$needs_fact$prefixes)
-  cabinet_duties <- if (length(cabinet_ask) && length(wood_furn_products))
-    s232_cabinet_duties(rates, intersect(wood_furn_products, cabinet_ask)) else NULL
-  if (!is.null(cabinet_duties)) {
-    asked <- rates$hts10 %in% cabinet_duties$hts10
+  # Numbers the config says to ask about: the duty leaves the rate and becomes a
+  # rule that needs the fact, before the forced-labor and Brazil steps read the
+  # article as one Section 232 covers.
+  s232_asked <- list(
+    kitchen_cabinets = if (length(wood_furn_products)) s232_fact_duties(rates, 's232_wood', s232_headings$kitchen_cabinets) else NULL,
+    polysilicon = if (length(polysilicon_products)) s232_fact_duties(rates, 's232_polysilicon', s232_headings$polysilicon) else NULL)
+  s232_asked <- s232_asked[!vapply(s232_asked, is.null, logical(1))]
+  asked <- rates$hts10 %in% unlist(lapply(s232_asked, `[[`, 'hts10'))
+  if (any(asked)) {
     rates$rate_232[asked] <- 0
     rates$rate_232_other[asked] <- 0
     rates$ch99_src_232[asked] <- NA_character_
     if ('floor_rate_232' %in% names(rates)) rates$floor_rate_232[asked] <- NA_real_
+    message('  Section 232: ', sum(asked), ' product-country pairs may owe a heading duty; fact needed, no total stated')
   }
 
   if (n_deal_overrides > 0) {
@@ -3522,9 +3524,12 @@ calculate_rates_for_revision <- function(
   }
   if (length(polysilicon_products) > 0)
     rates <- mark_s232_unsettled_scope(rates, polysilicon_products, s232_headings$polysilicon)
-  if (!is.null(cabinet_duties)) {
-    rates <- mark_s232_unsettled_scope(rates, unique(cabinet_duties$hts10), s232_headings$kitchen_cabinets$needs_fact)
-    rates$statutory_rate_232[rates$hts10 %in% cabinet_duties$hts10] <- NA_real_
+  for (program in names(s232_asked)) {
+    of_program <- unique(s232_asked[[program]]$hts10)
+    ask <- s232_headings[[program]]$needs_fact
+    ask$required_shipment_facts <- c(ask$required_shipment_facts, s232_headings[[program]]$required_shipment_facts)
+    rates <- mark_s232_unsettled_scope(rates, of_program, ask)
+    rates$statutory_rate_232[rates$hts10 %in% of_program] <- NA_real_
   }
   if (!is.null(s232_note16_projection)) {
     rates <- mark_s232_note16_scope(rates,s232_note16_projection)
@@ -3769,7 +3774,7 @@ calculate_rates_for_revision <- function(
     unsettled_duties = bind_rows(
       if (length(polysilicon_products) > 0)
         s232_polysilicon_quantity_duties(polysilicon_products, s232_headings$polysilicon, ch99_data, countries),
-      cabinet_duties, maritime_duties)
+      s232_asked$kitchen_cabinets, s232_asked$polysilicon, maritime_duties)
   )
 
   # 9d. Assemble and evaluate shipment rules after completing the aggregate

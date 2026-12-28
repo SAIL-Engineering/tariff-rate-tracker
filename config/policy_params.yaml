@@ -312,8 +312,17 @@ section_232_headings:
     scope_source: 'resources/legal_evidence/2026-24712'
     scope_default: applied
     scope_citation: 's232_polysilicon_scope'
-    required_shipment_facts: [is_polysilicon_or_made_from_polysilicon, polysilicon_is_in_ingot_form,
-                              polysilicon_first_sale_price_condition, net_weight_kg_or_rated_watts]
+    required_shipment_facts: [polysilicon_first_sale_price_condition, net_weight_kg_or_rated_watts]
+    # Numbers that do not settle the ad valorem rate. 2804.61 holds polysilicon that
+    # is not in ingot form, which owes the $21/kg alone (note 42(a)(i)); it and the
+    # "other" numbers of 3818, 8541.42 and 8541.43 also hold goods not made from
+    # polysilicon, which owe neither (note 42(e), 9903.45.52/.53).
+    needs_fact:
+      prefixes: ['28046100', '3818000091', '8541420080', '8541430080']
+      required_shipment_facts: [is_polysilicon_or_made_from_polysilicon, polysilicon_is_in_ingot_form]
+      scope_source: 'resources/legal_evidence/2026-24712'
+      scope_default: potential
+      scope_citation: 's232_polysilicon_scope'
     quantity_duties:
       - prefixes: ['28046100']
         ch99_codes: ['9903.45.43', '9903.45.47', '9903.45.44', '9903.45.48']

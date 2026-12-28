@@ -62,7 +62,10 @@ rule that names the facts, adds nothing for it to any rate, and carries no total
 - **Intermodal chassis, 9903.91.12.** Note 31(k) covers chassis, their subassemblies and parts, of China. The numbers are
   8716.39.00.90, 8716.90.30 and 8716.90.50, which also hold other trailers and their parts (heading 9903.91.13). No
   number is chassis alone.
-- **Polysilicon, 9903.45.40-.50.** The ad valorem heading stays applied; the per-unit duty is the open part.
+- **Polysilicon, 9903.45.40-.50.** Every number also owes a duty per kilogram or per watt, so none has a total. On the
+  numbers that are polysilicon goods by name, the ad valorem heading stays applied. On four it is a question too: 2804.61.00
+  also holds polysilicon that is not an ingot, which owes $21/kg and no percentage (note 42(a)(i)), and 2804.61.00,
+  3818.00.00.91, 8541.42.00.80 and 8541.43.00.80 also hold goods not made from polysilicon, which owe neither (note 42(e)).
 - **Kitchen cabinets, 9903.76.03,** only where `needs_fact` in `config/policy_params.yaml` lists the number.
 
 Before this change the tracker put the maritime 100% inside the total. Rows built earlier still do, for the one day the
@@ -89,6 +92,9 @@ executable shipment rules do not cover polysilicon or anything after that date.
 - Last year's wood increase was postponed by a proclamation signed on December 31. If that happens again, change or
   remove `rate_steps` in `config/policy_params.yaml` and rebuild Revision 24.
 - The 2027 Basic edition was not published on December 28. It is a new revision and needs its own build.
+- Two claimed Japan rates have stepped down every January 1 since 2020: 1704.10.00.00 (now 1.2%) and 1704.90.10.00 (now
+  1.35%). The 2027 rates are not in Revision 24, so the rows keep the 2026 ones until the 2027 Basic edition.
+- Section 301 actions proposed on December 3 and a proposed Brazil change have hearings in January. None is in force.
 
 ## Corrected on the way
 

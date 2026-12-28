@@ -60,6 +60,14 @@ export async function swapInTable(conn, { from, to, drop, log = () => {} }) {
     log('exec.swap.done', { table: to, atomic: true });
   } catch (err) {
     await conn.run('ROLLBACK').catch(() => {});
+    // The swap may have committed and only its answer been lost: then the new
+    // table already holds the live name, and dropping again would delete it.
+    const left = await conn.runAndReadAll(`SELECT 1 FROM information_schema.tables
+      WHERE table_catalog = current_database() AND table_schema = current_schema() AND table_name = '${from}'`);
+    if (left.getRowObjects().length === 0) {
+      log('exec.swap.done', { table: to, atomic: true, answer_lost: true });
+      return;
+    }
     log('exec.swap.fallback', { table: to, reason: err?.message ?? String(err) });
     await drop();
     await conn.run(`ALTER TABLE ${from} RENAME TO ${to}`);

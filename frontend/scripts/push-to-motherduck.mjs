@@ -32,7 +32,7 @@ import { DuckDBInstance } from '@duckdb/node-api';
 import { parseArgs } from 'node:util';
 import { PARQUET_PATH, productBaseRatesBody, ratesColumnSet } from '../server/db.js';
 import { getMotherDuckDatabase } from '../server/config.js';
-import { preflightPartitionIntervals } from '../server/revision-intervals.js';
+import { matchRevisions, preflightPartitionIntervals } from '../server/revision-intervals.js';
 import { reclusterRatesByPartition } from '../server/rates-recluster.js';
 import { ensureRatesColumns } from '../server/rates-columns.js';
 import { replaceRevisions, swapInTable, TOGETHER_MAX } from '../server/rates-replace.js';
@@ -357,15 +357,6 @@ async function incrementalReplace(conn, revision, { dryRun, addColumns }) {
   await rebuildProductBaseRatesBatched(conn);
 }
 
-// Expand comma-separated tokens to the matching local revision partitions.
-// Each token matches an exact rev_id ("2019_basic") OR a year prefix ("2019"
-// = all 2019_* partitions). Mirrors the build's --only-revisions semantics.
-function matchRevisions(allRevisions, tokens) {
-  return allRevisions.filter((name) =>
-    tokens.some((t) => name === t || name.startsWith(`${t}_`)),
-  );
-}
-
 // Replace a SET/range of revisions in one run, then rebuild product_base_rates
 // exactly ONCE at the end (it covers every revision, so once is enough). Up to
 // TOGETHER_MAX revisions go live in a single transaction; a longer backfill is
@@ -530,7 +521,8 @@ async function main() {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const matched = matchRevisions(listRevisions(), tokens);
+    let matched;
+    try { matched = matchRevisions(listRevisions(), tokens); } catch (err) { fail(`${err.message} under ${PARQUET_PATH}`); }
     if (matched.some((m) => withdraw.includes(m))) fail('a revision cannot be both pushed and withdrawn');
     await incrementalReplaceMany(conn, matched, { dryRun, addColumns, withdraw });
   } else {

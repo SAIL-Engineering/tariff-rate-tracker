@@ -221,14 +221,26 @@ run_test('the rule reaches the row it is written for, once', {
 run_test('a cabinet number told to ask states the duty its origin would owe, outside the rate', {
   rows <- tibble(hts10 = '9403608093', country = c('5520', '4280'), rate_232 = c(0.5, 0.15), floor_rate_232 = c(NA, 0.15),
                  ch99_src_232 = c('9903.76.03', '9903.76.22'))
-  d <- s232_cabinet_duties(rows, '9403608093')
+  d <- s232_fact_duties(rows, 's232_wood', list(needs_fact = utils::modifyList(wood$kitchen_cabinets$needs_fact, list(prefixes = '9403608093'))))
   rules <- jsonlite::fromJSON(paste0('[', sub('^,', '', paste0(d$rule, collapse = '')), ']'))
   stopifnot(identical(rules$ch99_code, c('9903.76.03', '9903.76.22')), identical(rules$statutory_rate, c(0.5, 0.15)),
             identical(rules$rate_type, c('surcharge', 'floor_static')), all(rules$status == 'potentially_applicable_requires_more_facts'))
+  stopifnot(is.null(s232_fact_duties(rows, 's232_wood', list(needs_fact = list(prefixes = list())))))
   cfg <- wood$kitchen_cabinets$needs_fact
   stopifnot(cfg$scope_citation %in% UNSETTLED_S232_SCOPES, setequal(unlist(cfg$prefixes), intersect(unlist(cfg$prefixes), unlist(wood$kitchen_cabinets$prefixes))))
   stopifnot(additional_duty_unsettled(tibble(s232_scope_citation = c('s232_kitchen_cabinet_scope', NA, 's232_auto_parts_use_condition')))
             == c(TRUE, FALSE, FALSE))
+})
+
+run_test('polysilicon: only the numbers that settle it carry the percentage', {
+  asked <- unlist(wood$polysilicon$needs_fact$prefixes)
+  covered <- c('2804610000', '3818000020', '3818000040', '3818000045', '3818000050', '3818000091', '8541420010', '8541420080', '8541430010', '8541430080')
+  d <- s232_fact_duties(tibble(hts10 = covered, country = '5880', rate_232 = 0.15, floor_rate_232 = 0.15, ch99_src_232 = '9903.45.41'),
+                        's232_polysilicon', wood$polysilicon)
+  stopifnot(setequal(d$hts10, c('2804610000', '3818000091', '8541420080', '8541430080')))
+  # The per-unit duty of those numbers waits for the same answer; the others name only the amount and price.
+  q <- s232_polysilicon_quantity_duties(covered, wood$polysilicon, ch99, '5880')
+  stopifnot(setequal(q$hts10[grepl('is_polysilicon_or_made_from_polysilicon', q$rule)], d$hts10))
 })
 
 message('\n--- Quartz safeguard, second year ---')

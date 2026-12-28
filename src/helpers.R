@@ -6946,8 +6946,8 @@ retain_published_rate_232 <- function(rates, rows) {
 }
 
 # A §232 program whose duty turns on facts: which ones, and where that is stated.
-# Polysilicon (Proclamation 11052, U.S. note 42) keeps its ad valorem heading
-# 'applied' beside the per-unit duty; both leave the total unknown.
+# Polysilicon goods (Proclamation 11052, U.S. note 42) keep the ad valorem heading
+# 'applied' beside the per-unit duty; either way the total is unknown.
 mark_s232_unsettled_scope <- function(rates, products, cfg) {
   if (!length(products)) return(rates)
   if (!length(cfg$required_shipment_facts) || is.null(cfg$scope_source) || !cfg$scope_citation %in% UNSETTLED_S232_SCOPES)
@@ -6989,9 +6989,12 @@ s232_polysilicon_quantity_duties <- function(products, cfg, ch99_data, countries
   if (!nrow(out)) return(NULL)
   terms <- heading_rate_text(out$ch99_code, ch99_data)
   if (!all(grepl('\\$[0-9.]+/(kg|watt)"$', terms))) stop('Polysilicon per-unit heading is not a per-unit rate')
+  # The same question that decides the percentage on these numbers decides this duty.
+  asked <- Reduce(`|`, lapply(cfg$needs_fact$prefixes, function(p) startsWith(out$hts10, p)), rep(FALSE, nrow(out)))
+  first <- ifelse(asked, paste0(paste(unlist(cfg$needs_fact$required_shipment_facts), collapse = '","'), '","'), '')
   out %>%
     mutate(rule = unsettled_rule(ch99_code, 'section_232', 's232_polysilicon_per_unit', terms,
-      paste0('"missing_facts":["', quantity_fact, '","polysilicon_first_sale_price_condition"]'), 's232_polysilicon_scope')) %>%
+      paste0('"missing_facts":["', first, quantity_fact, '","polysilicon_first_sale_price_condition"]'), 's232_polysilicon_scope')) %>%
     select(hts10, ch99_code, rule) %>%
     tidyr::expand_grid(country = countries)
 }
@@ -7011,20 +7014,22 @@ s301_maritime_duties <- function(matches, ch99_data, countries) {
     select(hts10, ch99_code, rule, country)
 }
 
-# Listed cabinet provisions that also hold other wooden furniture and parts
-# (note 37(g), heading 9903.76.04), where the config says to ask: the duty the
-# row would owe if the article is a kitchen cabinet, vanity or part of one.
-s232_cabinet_duties <- function(rates, products) {
-  rows <- rates %>% filter(hts10 %in% products, rate_232 > 0)
+# Listed numbers that also hold goods their heading does not reach, named in the
+# program's `needs_fact`: the duty each origin would owe if the article is one of
+# them, as a rule that needs the fact.
+s232_fact_duties <- function(rates, program, cfg) {
+  ask <- cfg$needs_fact
+  if (!length(ask$prefixes)) return(NULL)
+  rows <- rates %>% filter(grepl(paste0('^(', paste(unlist(ask$prefixes), collapse = '|'), ')'), hts10), rate_232 > 0)
   if (!nrow(rows)) return(NULL)
   floor <- if ('floor_rate_232' %in% names(rows)) rows$floor_rate_232 else rep(NA_real_, nrow(rows))
-  if (anyNA(rows$ch99_src_232)) stop('Kitchen cabinet duty without its heading')
+  if (anyNA(rows$ch99_src_232)) stop('Section 232 duty without its heading: ', program)
   rows %>%
-    mutate(rule = unsettled_rule(ch99_src_232, 'section_232', 's232_wood',
+    mutate(rule = unsettled_rule(ch99_src_232, 'section_232', program,
       paste0('"statutory_rate":', format(round(rate_232, 8), trim = TRUE, scientific = FALSE, drop0trailing = TRUE),
              ',"rate_type":"', ifelse(is.na(floor), 'surcharge', 'floor_static'), '"',
              ifelse(is.na(floor), '', paste0(',"floor_rate":', floor)), ',"duty_basis":"full_value"'),
-      '"required_user_inputs":["is_kitchen_cabinet_vanity_or_part"]', 's232_kitchen_cabinet_scope')) %>%
+      paste0('"required_user_inputs":["', paste(unlist(ask$required_shipment_facts), collapse = '","'), '"]'), ask$scope_citation)) %>%
     select(hts10, country, ch99_code = ch99_src_232, rule)
 }
 

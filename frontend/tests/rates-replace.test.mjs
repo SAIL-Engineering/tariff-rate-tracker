@@ -92,3 +92,30 @@ test('the swapped table is never missing to a reader', async () => {
     assert.deepEqual(seen, [1, 1, 1, 2]);
   } finally { await t.close(); }
 });
+
+test('a swap that committed but lost its answer is not undone', async () => {
+  const t = await setup();
+  try {
+    await t.writer.run('CREATE TABLE base AS SELECT 1 v'); await t.writer.run('CREATE TABLE base_new AS SELECT 2 v');
+    const conn = {
+      run: async (sql) => { await t.writer.run(sql); if (sql === 'COMMIT') throw new Error('connection lost'); },
+      runAndReadAll: (sql) => t.writer.runAndReadAll(sql),
+    };
+    await swapInTable(conn, { from: 'base_new', to: 'base', drop: () => conn.run('DROP TABLE base') });
+    assert.deepEqual((await t.reader.runAndReadAll('SELECT v FROM base')).getRowObjects(), [{ v: 2 }]);
+  } finally { await t.close(); }
+});
+
+test('a server that refuses schema changes in a transaction gets the two-statement swap', async () => {
+  const t = await setup();
+  try {
+    await t.writer.run('CREATE TABLE base AS SELECT 1 v'); await t.writer.run('CREATE TABLE base_new AS SELECT 2 v');
+    let refused = false;
+    const conn = {
+      run: async (sql) => { if (!refused && sql.startsWith('ALTER')) { refused = true; throw new Error('not in a transaction'); } return t.writer.run(sql); },
+      runAndReadAll: (sql) => t.writer.runAndReadAll(sql),
+    };
+    await swapInTable(conn, { from: 'base_new', to: 'base', drop: () => conn.run('DROP TABLE base') });
+    assert.deepEqual((await t.reader.runAndReadAll('SELECT v FROM base')).getRowObjects(), [{ v: 2 }]);
+  } finally { await t.close(); }
+});
