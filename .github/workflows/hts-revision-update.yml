@@ -165,7 +165,19 @@ jobs:
       # against the latest revision registered in Supabase and exits 0 in
       # seconds when there is nothing new, emitting gate=skip. A US
       # revision_id override bypasses the gate (as before).
+      #
+      # A source that could not be read is never "up to date": the leg is
+      # red, at once (US, CA, EU, XI, CH) or after unread_alarm_days (GB, KR,
+      # TW), and says since when. That day lives in this cache, a new entry
+      # per read; config/upstream_last_read.json answers when it is gone.
       # ────────────────────────────────────────────────────────────────
+      - name: Restore when each source was last read
+        uses: actions/cache/restore@v4
+        with:
+          path: .upstream-reads
+          key: upstream-read-${{ matrix.jurisdiction }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: upstream-read-${{ matrix.jurisdiction }}-
+
       - name: Run rollout (refresh.py)
         id: rollout
         run: |
@@ -177,6 +189,13 @@ jobs:
           [[ "${{ inputs.dry_run }}" == "true" ]] && args+=(--dry-run)
           [[ "${{ matrix.jurisdiction }}" == "US" && "${{ inputs.skip_smoke_classify }}" == "false" ]] && args+=(--run-classify)
           python3 scripts/hts_automation/refresh.py "${args[@]}"
+
+      - name: Keep when this source was last read
+        if: always() && steps.rollout.outputs.upstream_read != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .upstream-reads
+          key: upstream-read-${{ matrix.jurisdiction }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload env snapshot (for rollback)
         if: always() && matrix.jurisdiction == 'US' && steps.rollout.outputs.gate == 'proceed' && !inputs.dry_run && hashFiles('env-snapshot.json') != ''
@@ -209,6 +228,9 @@ jobs:
           # Set when the gate has held an unusable upstream release past its
           # grace period (EU/XI: a stale CIRCABC export). Same env rule.
           ROLLOUT_HELD: ${{ steps.rollout.outputs.held_overdue }}
+          # Set when the source could not be read, past any quiet days its
+          # country has. Same env rule.
+          ROLLOUT_UNREAD: ${{ steps.rollout.outputs.unread_overdue }}
           # Set when a part of the revision did not ship (same env rule: the
           # text quotes a parse error).
           ROLLOUT_INCOMPLETE: ${{ steps.rollout.outputs.incomplete }}
@@ -218,12 +240,15 @@ jobs:
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const alarm = process.env.ROLLOUT_ALARM;
             const held = process.env.ROLLOUT_HELD;
+            const unread = process.env.ROLLOUT_UNREAD;
             const incomplete = process.env.ROLLOUT_INCOMPLETE;
             const onlyIncomplete = incomplete && process.env.JOB_STATUS === 'success';
             const title = alarm
               ? `Provisional-rate alarm — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
               : held
               ? `Upstream release held too long — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
+              : unread
+              ? `Source not read — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
               : onlyIncomplete
               ? `HTS Revision Update shipped incomplete: ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`
               : `HTS Revision Update failed — ${{ matrix.jurisdiction }} (${process.env.PRODUCTION_BRANCH})`;
@@ -231,6 +256,8 @@ jobs:
               ? `Run: ${runUrl}\n\n${alarm}\n\nCheck again locally with:\n\n    python3 scripts/hts_automation/acquire/tw_customs.py law`
               : held
               ? `Run: ${runUrl}\n\n${held}\n\nThe published revision is still serving, so ${{ matrix.jurisdiction }} rates are as old as that revision. The leg goes green by itself once the publisher posts a usable release.`
+              : unread
+              ? `Run: ${runUrl}\n\n${unread}\n\nNothing was published and the published revision is still serving. The leg goes green by itself once the source answers. A US edition can be placed by hand meanwhile: docs/hts-revision-rollout.md, section 13.`
               : onlyIncomplete
               ? `Run: ${runUrl}\n\n${incomplete}\n\nEvery other step of the run completed and shipped; the leg is red only for this.`
               : `Run: ${runUrl}\n\nThe automated ${{ matrix.jurisdiction }} HTS revision rollout failed. Env vars were rolled back if a snapshot existed (US); the Pinecone namespace + Supabase row may need manual inspection. Resume locally with:\n\n    python3 scripts/hts_automation/refresh.py -j ${{ matrix.jurisdiction }} --from-step <step>`

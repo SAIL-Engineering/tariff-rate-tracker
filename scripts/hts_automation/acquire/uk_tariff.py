@@ -560,8 +560,10 @@ def check_latest(spec: dict, args):
     except Exception as first_err:                      # noqa: BLE001
         # The latest redirect can point at a version whose pages 500 while
         # the publication is still propagating (seen live: v4.0.1592).
-        # Retry once, then classify as a clean in-progress skip rather than
-        # a red nightly — tomorrow's run picks it up.
+        # Retry once, then report the source as unread: the gate stays quiet
+        # for a few days (gb.json unread_alarm_days), since the next version
+        # often answers, and turns red after that. Most nights from October
+        # to December 2026 ended here, 19 in a row in December.
         import time as _time
         _time.sleep(10)
         try:
@@ -569,9 +571,9 @@ def check_latest(spec: dict, args):
         except Exception as exc:                        # noqa: BLE001
             from check_upstream import UpstreamCheck
             return UpstreamCheck(
-                status="in_progress",
-                detail=f"upstream version metadata unavailable "
-                       f"({exc}); publication likely in progress")
+                status="unread",
+                detail=f"the UK Trade Tariff API gives no metadata for its "
+                       f"newest version ({exc})")
     state = load_state()
     patch = version_patch(version)
     year = int(published[:4])

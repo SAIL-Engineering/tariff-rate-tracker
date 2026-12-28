@@ -52,6 +52,12 @@ Completeness guarantees (the reason this pipeline exists):
   from the release's own date; after that the leg fails red every night with
   the same reason ("Upstream release held too long"), because issues are
   disabled here and a warning on a green run alerts no one.
+* **Unread sources**: a gate that could not read its source never says "up to
+  date". It names the source and the day it was last read, and the leg is red:
+  at once for US, CA, EU, XI and CH, after `unread_alarm_days` (5) for GB, KR
+  and TW, whose short outages are ordinary. The day comes from the nightly's
+  cache or `config/upstream_last_read.json` (`upstream_reads.py`); a read made
+  elsewhere (`refresh.py -j TW --if-new`) updates that file, to be committed.
 * **Golden queries** per jurisdiction (`config/jurisdictions/*_golden_queries.json`)
   at publish and smoke time.
 * **Byte-identical regression**: `tests/python/` (pytest, offline) locks the
@@ -77,7 +83,8 @@ upstream source for its latest revision (USITC scrape / CBSA menu page /
 CIRCABC folder listing — no corpus download) and compares against the latest
 revision registered in Supabase, exiting 0 in seconds when nothing is new.
 EU months whose CIRCABC folder is still uploading report `in_progress` and
-skip cleanly. On a new revision the leg runs the full rollout and commits the
+skip cleanly. While USITC refuses the runner, a US edition can be rolled out
+from files saved in a browser (docs/hts-revision-rollout.md, section 13). On a new revision the leg runs the full rollout and commits the
 registry CSV (+ CA/EU source CSVs) back to this repo. `run_locally.sh`
 mirrors the US leg step for step; `refresh.py -j CA` / `-j EU` mirror theirs.
 Manual check: `python3 scripts/hts_automation/check_upstream.py -j CA`.

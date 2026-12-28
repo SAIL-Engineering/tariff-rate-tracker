@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -766,6 +767,7 @@ def execute_steps(spec: dict, ctx: RunCtx, args, scheduled: list[str]) -> None:
 # ─── Nightly gate ────────────────────────────────────────────────────
 
 HOLD_ALARM_DAYS = 7     # a held upstream release stays green this long (spec: hold_alarm_days)
+UNREAD_ALARM_DAYS = 0   # a source nobody could read stays green this long (spec: unread_alarm_days); 0 = red at once
 
 
 def _today():
@@ -801,6 +803,28 @@ def gh_output(**kv) -> None:
             fh.write(f"{k}={v}\n")
 
 
+def end_unread(spec: dict, detail: str, grace: int) -> None:
+    """End a gate whose source could not be read. Nothing was learned, so it never says "up to date": it names the
+    source and the day it was last read. Green with a warning only within `grace` days of that read, for a source whose
+    short outages are ordinary; red otherwise, which is the alert (issues are disabled on this repo)."""
+    import upstream_reads
+    code, detail = spec["code"], " ".join(str(detail).split())[:600]
+    last = upstream_reads.last_read(code)
+    days = (_today() - last).days if last else None
+    when = f"Last read {last} ({days} days ago)." if last else "No read is on record."
+    msg = f"{code}: the source could not be read ({detail}). {when} Whether a newer revision exists is unknown."
+    red = days is None or grace <= 0 or days > grace
+    log(f"gate: {msg}")
+    step_summary(f"### {code}: source not read\n\n{msg}\n"
+                 + ("" if red else f"\nThe leg turns red after {grace} days unread.\n"))
+    print(f"::{'error' if red else 'warning'} title=HTS {code} source not read::{msg}")
+    if red:
+        gh_output(gate="unread", reason=msg, unread_overdue=msg)
+        sys.exit(f"ERROR: {msg}")
+    gh_output(gate="unread", reason=msg)
+    sys.exit(0)
+
+
 def gate_if_new(spec: dict, adapter, args) -> None:
     """--if-new: compare the latest UPSTREAM revision against the latest
     revision REGISTERED in Supabase; exit 0 when there is nothing new. Runs
@@ -814,7 +838,23 @@ def gate_if_new(spec: dict, adapter, args) -> None:
         gh_output(gate="proceed", reason="adapter has no check_latest")
         return
     log(f"gate: checking upstream for {spec['code']}")
-    check = check_fn(spec, args)
+    try:
+        check = check_fn(spec, args)
+    except Exception as exc:                        # noqa: BLE001
+        # An adapter returns "unread" for the outages its country sees; anything it did not foresee is red at once.
+        traceback.print_exc()
+        end_unread(spec, f"{type(exc).__name__}: {exc}", grace=0)
+    if check.status == "unread":
+        end_unread(spec, check.detail, grace=int(spec.get("unread_alarm_days", UNREAD_ALARM_DAYS)))
+    import upstream_reads
+    upstream_reads.record_read(spec["code"], _today())
+    gh_output(upstream_read=_today().isoformat())
+    review = (check.extras or {}).get("review")
+    if review:
+        print(f"::error title=HTS {spec['code']} edition waits for a date::{review}")
+        step_summary(f"### {spec['code']}: an edition waits for its effective date\n\n{review}\n")
+        gh_output(gate="review", reason=review)
+        sys.exit(f"ERROR: {review}")
 
     if check.status == "in_progress":
         print(f"::warning title=HTS {spec['code']} release in progress::"

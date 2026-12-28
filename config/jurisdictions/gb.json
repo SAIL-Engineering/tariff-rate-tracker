@@ -12,6 +12,8 @@
     "manual_dir": "data/gb_tariff_source",
     "manual_prefix": "gb_tariff"
   },
+  "unread_alarm_days": 5,
+  "_comment_unread_alarm_days": "The API often gives no metadata for its newest version for a few nights. A last read on a Friday stays quiet through Wednesday; then the leg is red until the API answers.",
   "source_format": "taric",
   "chapters_file": "scripts/hts_automation/chapters_gb.json",
   "max_depth": 10,

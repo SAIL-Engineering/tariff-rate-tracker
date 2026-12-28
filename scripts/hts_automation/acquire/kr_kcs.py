@@ -485,12 +485,18 @@ def check_latest(spec: dict, args):
     except requests.RequestException as exc:
         # data.go.kr throttles/blocks some foreign cloud IP ranges (GitHub's
         # runners included), and the portal has maintenance windows. A network
-        # failure is not a data signal: report a clean skip so the nightly
-        # stays green and the next reachable run (or a local one) catches up.
+        # failure is not a data signal: report the source as unread, which the
+        # gate keeps quiet for a few days (kr.json unread_alarm_days).
         return UpstreamCheck(
-            status="in_progress",
-            detail=f"data.go.kr unreachable from this network — "
-                   f"skipping KR gate ({type(exc).__name__}: {exc})")
+            status="unread",
+            detail=f"data.go.kr unreachable from this network "
+                   f"({type(exc).__name__}: {exc})")
+    undated = [name for name, meta in metas.items() if not meta["file_date"]]
+    if undated:
+        # Without its file date a record would read as a release of the year 2000, older than the published one.
+        return UpstreamCheck(
+            status="unread",
+            detail=f"data.go.kr answered without a file date for {', '.join(undated)}")
     state = load_state()
 
     def changed(name: str) -> bool:

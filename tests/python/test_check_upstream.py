@@ -179,12 +179,12 @@ def test_cbsa_offset_mapping(monkeypatch):
     from acquire import cbsa
     latest = SimpleNamespace(revision="T2026-1", revision_number=1,
                              effective_date="2026-08-06")
-    vendor = SimpleNamespace(
-        make_session=lambda: None,
-        discover_language=lambda *a, **k: [latest],
-        choose_latest_revision=lambda revs, lang: (latest, revs),
-    )
-    monkeypatch.setitem(sys.modules, "acquire.vendor.cbsa_canadian_tariff", vendor)
+    # The real module, as in _eu_check: a sys.modules stand-in is bypassed (and
+    # the test reaches the real CBSA) once another test imported it.
+    import acquire.vendor.cbsa_canadian_tariff as vendor
+    monkeypatch.setattr(vendor, "make_session", lambda: None)
+    monkeypatch.setattr(vendor, "discover_language", lambda *a, **k: [latest])
+    monkeypatch.setattr(vendor, "choose_latest_revision", lambda revs, lang: (latest, revs))
     spec = {"code": "CA", "acquire": {"adapter": "cbsa",
                                       "options": {"revision_number_offset": 1}}}
     chk = cbsa.check_latest(spec, _args())

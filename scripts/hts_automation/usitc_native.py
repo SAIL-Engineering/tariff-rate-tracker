@@ -104,20 +104,22 @@ def _sort_by_date(rows: list[dict]) -> list[dict]:
 
 # ─── scrape (01_scrape_revision_dates.R) ─────────────────────────────
 
-def fetch_usitc_releases(min_year: int = 2025) -> list[dict] | None:
-    """releaseList → [{revision, effective_date(date), name}], oldest first.
-    Returns None on network failure (caller proceeds without changes)."""
+class SourceUnread(RuntimeError):
+    """USITC's release list was not read: refused, unanswered, or not a release list. Which revision is the newest is
+    then unknown; config/revision_dates.csv only says what was newest when the list was last read."""
+
+
+def fetch_usitc_releases(min_year: int = 2025) -> list[dict]:
+    """releaseList → [{revision, effective_date(date), name}], oldest first. Raises SourceUnread when it was not read."""
     print("Fetching release list from USITC API...")
     try:
         with urllib.request.urlopen(
                 urllib.request.Request(API_URL, headers=UA), timeout=60) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:                        # noqa: BLE001
-        print(f"  API fetch failed (network/HTTP): {exc}")
-        return None
+        raise SourceUnread(f"USITC's release list, {API_URL}: {exc}") from exc
     if not raw:
-        print("  API returned empty or null response.")
-        return None
+        raise SourceUnread(f"USITC's release list, {API_URL}: an empty answer")
     required = {"name", "releaseStartDate", "status"}
     missing = required - set(raw[0] if isinstance(raw, list) else raw)
     if missing:
@@ -136,6 +138,8 @@ def fetch_usitc_releases(min_year: int = 2025) -> list[dict] | None:
                             or rev.startswith(str(min_year))):
             out.append({"revision": rev, "effective_date": eff,
                         "name": item["name"]})
+    if not out:
+        raise SourceUnread(f"USITC's release list, {API_URL}: it names no release from {min_year} on")
     out.sort(key=lambda r: r["effective_date"])
     print(f"  Fetched {len(out)} releases ({min_year}+)")
     return out
@@ -219,6 +223,12 @@ def auto_clear_needs_review(csv_path: Path, dry_run: bool = False) -> int:
               if not any((r.get("needs_review") or "").upper() == "TRUE"
                          for r in rows) else "")
     return cleared
+
+
+def awaiting_review(csv_path: Path, after: str) -> list[dict]:
+    """The editions dated after `after` that still wait for a person's effective date, oldest first."""
+    return [r for r in _sort_by_date(_read_rows(csv_path))
+            if (r.get("needs_review") or "").upper() == "TRUE" and (r.get("effective_date") or "") > after]
 
 
 # ─── latest (latest_revision.R) ──────────────────────────────────────
@@ -341,6 +351,14 @@ def _validate(path: Path, fmt: str) -> bool:
     return all(c in cols for c in ("HTS Number", "Description", "Indent"))
 
 
+def export_problem(path: Path, fmt: str, min_size_mb: float = 1.0) -> str | None:
+    """Why a file on disk is not the export its name says, or None. A download is checked as it arrives; this checks
+    one a person placed (docs/hts-revision-rollout.md, section 13), where a saved error page looks the same."""
+    if path.stat().st_size < min_size_mb * 1024 * 1024:
+        return f"too small for an HTS export ({path.stat().st_size:,} bytes)"
+    return None if _validate(path, fmt) else f"not a {fmt.upper()} export (a saved web page?)"
+
+
 def source_record_path(dest: Path) -> Path:
     """The retrieval record written beside a downloaded file: <file>.source.json."""
     return dest.with_name(dest.name + ".source.json")
@@ -450,11 +468,11 @@ def main() -> int:
     args = p.parse_args()
 
     if args.cmd == "scrape":
-        releases = fetch_usitc_releases()
-        if releases is not None:
-            update_revision_dates(CSV_PATH, releases, dry_run=args.dry_run)
-        else:
-            print("API unavailable — no changes made.")
+        try:
+            releases = fetch_usitc_releases()
+        except SourceUnread as exc:
+            sys.exit(f"ERROR: not read, no changes made: {exc}")
+        update_revision_dates(CSV_PATH, releases, dry_run=args.dry_run)
         if args.auto_clear_review:
             print("\n--- Auto-clearing needs_review on safe rows ---")
             auto_clear_needs_review(CSV_PATH, dry_run=args.dry_run)

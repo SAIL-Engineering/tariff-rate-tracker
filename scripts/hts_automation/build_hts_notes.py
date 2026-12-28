@@ -849,6 +849,21 @@ def build_corpus(revision: str, release: str, out_dir: Path) -> dict[str, Any]:
     return manifest
 
 
+def list_sources(revision: str, release: str, out_dir: Path) -> None:
+    """Every PDF this step and its Chapter 99 part read: where it goes, whether it is there, and its USITC address.
+    For an edition placed by hand while USITC refuses this computer; each chapter's own heading is checked when built."""
+    files = [(out_dir / "gri.pdf", "General Rules of Interpretation")]
+    files += [(out_dir / f"chapter_{n:02d}.pdf", f"Chapter {n}") for n in range(1, 99) if n not in RESERVED_CHAPTERS]
+    files += [(REPO_ROOT / "data" / "us_notes" / f"chapter99_{revision}.pdf", "Chapter 99")]
+    left = 0
+    for path, filename in files:
+        state = "missing" if not path.is_file() else "placed" if path.read_bytes()[:4] == b"%PDF" else "not a PDF"
+        left += state != "placed"
+        shown = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+        print(f"{state:9} {shown}  {source_url(release, filename)}")
+    print(f"{left} of {len(files)} still to place")
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", required=True, help="e.g. 2026_rev_18")
@@ -861,6 +876,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=Path,
         help="default: data/hts_notes/<revision>",
     )
+    parser.add_argument(
+        "--list-sources", action="store_true",
+        help="list the PDFs, where each goes and its USITC address; build nothing",
+    )
     return parser.parse_args(argv)
 
 
@@ -869,6 +888,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         release = args.release or release_for_revision(args.revision)
         out_dir = args.out_dir or REPO_ROOT / "data" / "hts_notes" / args.revision
+        if args.list_sources:
+            list_sources(args.revision, release, out_dir.resolve())
+            return 0
         build_corpus(args.revision, release, out_dir.resolve())
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

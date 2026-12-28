@@ -153,7 +153,7 @@ def test_gate_modes(tmp_path, monkeypatch):
 
 def test_gate_network_failure_is_clean_skip(monkeypatch):
     """data.go.kr blocks/throttles some foreign cloud IPs (GitHub runners):
-    a connect timeout must yield a clean in_progress skip, after one retry."""
+    a connect timeout is reported as unread, after one retry."""
     import requests as _requests
     calls = {"n": 0, "slept": 0}
 
@@ -165,6 +165,6 @@ def test_gate_network_failure_is_clean_skip(monkeypatch):
     monkeypatch.setattr(kr, "fetch_metadata", _boom)
     monkeypatch.setattr(kr.time, "sleep", lambda s: calls.__setitem__("slept", s))
     chk = kr.check_latest({"code": "KR"}, argparse.Namespace())
-    assert chk.status == "in_progress"
+    assert chk.status == "unread"
     assert "unreachable" in chk.detail
     assert calls["n"] == 2 and calls["slept"] == 10

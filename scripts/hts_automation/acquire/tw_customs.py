@@ -26,9 +26,9 @@ The endpoint intermittently answers a 283-byte text/html "Logout" stub when
 the request carries no session — the fix is a cookie-establishing GET of
 the GC453 page first plus a Referer header (verified live from a non-TW
 IP). A persistent stub or an unreachable portal (the portal is known to
-geo-restrict at times) is NOT an error for the nightly: check_latest
-reports a clean `in_progress` skip and the next reachable run — or a local
-refresh — catches up. `TW_PORTAL_PROXY` (or standard HTTPS_PROXY) is
+geo-restrict at times) is quiet for a few days: check_latest reports
+`unread` and the next reachable run, or a local refresh, catches up. After
+that the leg is red until somebody reads the portal. `TW_PORTAL_PROXY` (or standard HTTPS_PROXY) is
 honored for a Taiwan egress proxy should a hard geo-wall ever appear.
 
 REVISION MAPPING: the GC453 page prints "CCC CODE last modify date
@@ -721,7 +721,7 @@ def check_law_amendments() -> str:
 def check_latest(spec: dict, args):
     """Three-outcome nightly gate: the GC453 last-modify date + main-xls
     sha vs state.json. Network trouble (geo-block, logout stub, timeout) is
-    a clean in_progress skip, never a red run. The provisional-rate
+    "unread": quiet for a few days (tw.json unread_alarm_days), then red. The provisional-rate
     amendment alarm runs first, so a blocked portal cannot silence it."""
     from check_upstream import UpstreamCheck
 
@@ -732,9 +732,9 @@ def check_latest(spec: dict, args):
         page = fetch_page(session)
     except PortalBlocked as exc:
         return UpstreamCheck(
-            status="in_progress",
-            detail=f"Taiwan portal unreachable from this network — "
-                   f"skipping TW gate ({exc}); {law_note}")
+            status="unread",
+            detail=f"Taiwan portal unreachable from this network "
+                   f"({exc}); {law_note}")
     modify_date = last_modify_date(page)
     rev_id, year, num = _rev_from_modify_date(modify_date)
     state = load_state()
