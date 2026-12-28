@@ -89,6 +89,18 @@ Rscript src/00_build_timeseries.R --start-from 2026_rev_21 --motherduck-only
 node frontend/scripts/push-to-motherduck.mjs --only-revisions 2026_rev_22,2026_rev_23
 ```
 
+## Revision 24 and 2027
+
+Revision 24 (polysilicon, effective 2026-12-04) and the 2027 horizon are one build: Revisions 23 and 24, six legal
+states. See [the source receipt](audits/2026-12-28-revision-24/README.md). The shipment contract's `audit_until` is
+unchanged, so the executable shipment rules do not reach Revision 24.
+
+```bash
+Rscript src/00_build_timeseries.R --start-from 2026_rev_22 --motherduck-only --no-combine
+Rscript scripts/combine_snapshots.R --resume
+node frontend/scripts/push-to-motherduck.mjs --only-revisions 2026_rev_23,2026_rev_24
+```
+
 ## Frontend and MotherDuck
 
 The rule interpreter already supports these compiled rules; no new legal

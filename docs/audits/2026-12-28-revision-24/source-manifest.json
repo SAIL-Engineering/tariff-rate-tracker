@@ -1,0 +1,88 @@
+{
+  "contract_version": "sail.pending-revision-sources/v1",
+  "revision": "2026_rev_24",
+  "release_name": "2026HTSRev24",
+  "publication_date": "2026-12-07",
+  "downloaded_on": "2026-12-28",
+  "requested_by": "WJR",
+  "release_list_snapshot": "docs/audits/2026-12-28-revision-24/release-list.json.gz",
+  "files": [
+    {
+      "url": "https://hts.usitc.gov/reststop/exportList?from=0100&to=9999&format=JSON&styles=false",
+      "local_path": "data/hts_archives/hts_2026_rev_24.json",
+      "size": 12654408,
+      "sha256": "39007812753ca8938aa48e16cbb6aa9efd26a3ddcaaf3a53586210e3403c5c60",
+      "note": "Exported while Revision 24 was the current release; byte-identical to the copy SAIL GTX ships (server/data/hts/hts_2026_revision_24.json)."
+    },
+    {
+      "url": "https://hts.usitc.gov/reststop/file?release=2026HTSRev24&filename=Chapter%2099",
+      "local_path": "data/us_notes/chapter99_2026_rev_24.pdf",
+      "size": 14022135,
+      "sha256": "bad5ecd2342a066f2b5635c3ab20c2298d5d600b4b0d6ed1beeecc26a5444075",
+      "note": "Header reads \"Revision 24 (2026)\"."
+    },
+    {
+      "url": "https://hts.usitc.gov/reststop/file?release=2026HTSRev24&filename=Change%20Record",
+      "local_path": "docs/audits/2026-12-28-revision-24/change_record_2026_rev_24.pdf",
+      "size": 107984,
+      "sha256": "32f3200d06831f95d13edb402ae082564e9404ac18f91584302c47fb8ea96303",
+      "note": ""
+    },
+    {
+      "url": "https://hts.usitc.gov/reststop/file?release=2026HTSRev24&filename=General+Note+3",
+      "local_path": "data/cache/general_notes/GN3_2026HTSRev24.pdf",
+      "size": 45465,
+      "sha256": "66cb4ef5caf0b3115228fa280fba1b7bad050e04403c36fc8a763df3a2260341",
+      "note": "Extracted tables identical to Revision 23 apart from source and hash."
+    },
+    {
+      "url": "https://hts.usitc.gov/reststop/file?release=2026HTSRev24&filename=General+Note+4",
+      "local_path": "data/cache/general_notes/GN4_2026HTSRev24.pdf",
+      "size": 45398,
+      "sha256": "6fc8205a88a3c6d1396a6f68db8c5f6e91288e218675e551323f4a49b5dd36c3",
+      "note": "Extracted tables identical to Revision 23 apart from source and hash."
+    },
+    {
+      "url": "https://hts.usitc.gov/reststop/file?release=2026HTSRev24&filename=General+Note+7",
+      "local_path": "data/cache/general_notes/GN7_2026HTSRev24.pdf",
+      "size": 18816,
+      "sha256": "cc39c711393c9712c68ef589056e701b15a000e5b5d8ac48ee02b36d7b2f997b",
+      "note": "Extracted tables identical to Revision 23 apart from source and hash."
+    },
+    {
+      "url": "https://hts.usitc.gov/reststop/file?release=2026HTSRev24&filename=General+Note+16",
+      "local_path": "data/cache/general_notes/GN16_2026HTSRev24.pdf",
+      "size": 11994,
+      "sha256": "ffa8468ff008abc3dc08658d6d8befbde4c9816cf3cb46693b7aeed73efa04d3",
+      "note": "Extracted tables identical to Revision 23 apart from source and hash."
+    },
+    {
+      "url": "https://www.govinfo.gov/content/pkg/FR-2026-12-07/html/2026-24712.htm",
+      "local_path": "resources/legal_evidence/2026-24712/notice.txt",
+      "size": 27201,
+      "sha256": "e34066c8750075c65984d222b5cbe11f87417c2a02af9723a5149fbc7559c89d",
+      "note": "91 FR 79933-79937; clarifications to the polysilicon duties of Proclamation 11052, U.S. note 42 and headings 9903.45.40-.53, effective December 4, 2026"
+    },
+    {
+      "url": "https://www.govinfo.gov/content/pkg/FR-2026-08-11/html/2026-16400.htm",
+      "local_path": "resources/legal_evidence/2026-16400/notice.txt",
+      "size": 30225,
+      "sha256": "eac0514a129544cdd56ae7a94ea474911a5a8c3c9edc43cd3b1c8d011faa1b88",
+      "note": "91 FR 51975; Proclamation 11052 of August 6, 2026, polysilicon and its derivatives"
+    },
+    {
+      "url": "https://www.govinfo.gov/content/pkg/FR-2026-01-09/html/2026-00327.htm",
+      "local_path": "resources/legal_evidence/2026-00327/notice.txt",
+      "size": 9862,
+      "sha256": "c1e1574575605272b9a5bad2284d14f27ecdd629d9ecd69f2b04d56199171e2b",
+      "note": "91 FR 1039-1041; Proclamation 11000 of December 31, 2025, clause (1): upholstered wooden furniture rises to 30 percent and kitchen cabinets and vanities to 50 percent effective January 1, 2027, except for countries with an agreement"
+    },
+    {
+      "url": "https://www.govinfo.gov/content/pkg/FR-2025-12-29/html/2025-23892.htm",
+      "local_path": "resources/legal_evidence/2025-23892/notice.txt",
+      "size": 9979,
+      "sha256": "7de48cfdc084c95ea977fc9c7f52e9d8238eb478dd8dc7b08b694cd127f34534",
+      "note": "90 FR 60850-60851; Nicaragua Section 301 action, heading 9903.89.01 and U.S. note 29: 0 percent January 1, 2026, 10 percent January 1, 2027, 15 percent January 1, 2028"
+    }
+  ]
+}

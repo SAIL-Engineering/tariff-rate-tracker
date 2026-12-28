@@ -22,6 +22,12 @@ test('latest-only replacement cannot leave the previous revision open-ended',()=
  assert.deepEqual(validateProjectedIntervals(old,corrected),corrected);
  assert.throws(()=>validateProjectedIntervals([], [{...corrected[0],valid_until_min:'2026-09-27'}],{full:true}),/inconsistent/);
 });
+test('a withdrawn revision leaves its dates to the partition put back for them',()=>{
+ const now=[row('r23','2026-11-10','2026-12-03'),row('r24','2026-12-04','2027-12-31')];
+ const back=[row('r23','2026-11-10','2026-12-31')];
+ assert.throws(()=>validateProjectedIntervals(now,back),/preflight failed/);
+ assert.deepEqual(validateProjectedIntervals(now,back,{withdrawn:['r24']}),back);
+});
 test('preflight reads parquet and target without changing either',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'duty-intervals-'));
  const db=await DuckDBInstance.create(':memory:');const c=await db.connect();

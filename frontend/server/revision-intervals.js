@@ -1,8 +1,8 @@
 /** Guard date-addressed lookups before any partition is replaced. */
 import { revisionIssues } from './shipment-audit.js';
-export function validateProjectedIntervals(existing, replacements, {full=false}={}) {
+export function validateProjectedIntervals(existing, replacements, {full=false,withdrawn=[]}={}) {
   if (!replacements.length) throw new Error('No replacement revision intervals');
-  const selected=new Set(replacements.map(r=>r.revision));
+  const selected=new Set([...replacements.map(r=>r.revision),...withdrawn]);
   if (new Set(replacements.map(r=>`${r.revision}|${r.valid_from}|${r.valid_until}`)).size !== replacements.length)
     throw new Error('Duplicate replacement revision intervals');
   const projected=[...(full ? [] : existing.filter(r=>!selected.has(r.revision))),...replacements];
@@ -15,7 +15,7 @@ export function validateProjectedIntervals(existing, replacements, {full=false}=
 const literal=s=>`'${String(s).replaceAll("'","''")}'`;
 const selection=`revision, min(valid_from)::VARCHAR valid_from, max(valid_from)::VARCHAR valid_from_max,
  min(valid_until)::VARCHAR valid_until_min, max(valid_until)::VARCHAR valid_until`;
-export async function preflightPartitionIntervals(conn, revisions, globForRevision, {full=false}={}) {
+export async function preflightPartitionIntervals(conn, revisions, globForRevision, {full=false,withdrawn=[]}={}) {
   const current=full ? [] : (await conn.runAndReadAll(`SELECT ${selection} FROM rates GROUP BY revision,valid_from,valid_until`)).getRowObjects();
   const replacement=[];
   for (const revision of revisions) {
@@ -25,5 +25,5 @@ export async function preflightPartitionIntervals(conn, revisions, globForRevisi
     if (!rows.length || rows.some(r=>r.revision!==revision)) throw new Error(`Mixed or missing partition: ${revision}`);
     replacement.push(...rows);
   }
-  return validateProjectedIntervals(current,replacement,{full});
+  return validateProjectedIntervals(current,replacement,{full,withdrawn});
 }

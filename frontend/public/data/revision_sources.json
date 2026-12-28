@@ -3087,6 +3087,28 @@
       ],
       "commentary": "Identified from the USITC Change Record for 2026 Revision 23 (dated November 10, 2026: seven chapter 99 items, all 'Notice'; 9903.88.69-.70 effective November 10, 9903.91.12-.16 effective November 9) and from both original notices, retained under resources/legal_evidence/2026-22925 and 2026-22867. The Rev 22 to Rev 23 JSON row diff is exactly those seven rows. The USITC archive's own titles, citations and Federal Register links agree with the notices. policy_effective_date is 2026-11-10: the maritime deferral takes effect the day before the date it defers, so the law in force on 2026-11-09 is the same under Revisions 22 and 23. No instrument continuing the heading 9903.01.63 suspension past 2026-11-10T00:01:00-05:00 was published through 2026-11-12; that lapse does not resume collection, which ended 2026-02-24. Audit: docs/audits/2026-11-12-revision-23.",
       "needs_review": false
+    },
+    "2026_rev_24": {
+      "effective_date": "2026-12-07",
+      "policy_effective_date": "2026-12-04",
+      "policy_family": "section_232_polysilicon",
+      "usitc_archive_url": "https://www.usitc.gov/harmonized_tariff_information/hts/archive/list",
+      "sources": [
+        {
+          "title": "Notice of Clarifications to the Harmonized Tariff Schedule of the United States for Duties Imposed by Presidential Proclamation 11052",
+          "citation": "91 Fed. Reg. 79933",
+          "url": "https://www.federalregister.gov/documents/2026/12/07/2026-24712/notice-of-clarifications-to-the-harmonized-tariff-schedule-of-the-united-states-for-duties-imposed",
+          "url_type": "fr_document"
+        },
+        {
+          "title": "Technical Corrections to the Harmonized Tariff Schedule of the United States",
+          "citation": "91 Fed. Reg. 79782",
+          "url": "https://www.federalregister.gov/documents/2026/12/04/2026-24600/technical-corrections-to-the-harmonized-tariff-schedule-of-the-united-states",
+          "url_type": "fr_document"
+        }
+      ],
+      "commentary": "Identified from the USITC Change Record for 2026 Revision 24 (dated December 7, 2026) and from both notices. The Rev 23 to Rev 24 JSON row diff is the fourteen new headings, the text of 9903.05.90 and three chapter 98 parent lines (errata); no base rate changes. policy_effective_date is 2026-12-04, the date every duty item in the change record carries, three days before the release (as Revision 13's is 2026-07-24). Audit: docs/audits/2026-12-28-revision-24.",
+      "needs_review": false
     }
   }
 }

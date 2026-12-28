@@ -250,6 +250,15 @@ reasons:
     mechanism: flat
     narrative: "Section 232 timber/wood duty {applied_pct} on {hts10} ({program_ch99})."
 
+  s232_polysilicon:
+    authority_key: "232"
+    status: active
+    short_label: "Section 232 polysilicon"
+    legal_authority: "Proclamation 11052 (91 FR 51975); FR 2026-24712 (91 FR 79933); HTSUS chapter 99 U.S. note 42, headings 9903.45.40-.53"
+    statute: "19 U.S.C. 1862"
+    mechanism: flat
+    narrative: "Section 232 polysilicon duty {applied_pct} on {hts10} ({program_ch99}), per U.S. note 42, in addition to the per-kilogram or per-watt duty in headings 9903.45.43-.50."
+
   s232_russia_proc10522:
     authority_key: "232"
     status: active
@@ -288,6 +297,15 @@ reasons:
     statute: "19 U.S.C. 2411"
     mechanism: flat
     narrative: "Section 301 China duty {applied_pct} on {hts10} ({program_ch99}), per the USTR action lists."
+
+  s301_nicaragua:
+    authority_key: "301"
+    status: active
+    short_label: "Section 301 (Nicaragua)"
+    legal_authority: "USTR Nicaragua action (90 FR 60850); HTSUS heading 9903.89.01 and U.S. note 29"
+    statute: "19 U.S.C. 2411"
+    mechanism: flat
+    narrative: "Section 301 duty {applied_pct} on {hts10} ({program_ch99}) for products of Nicaragua, phased in by U.S. note 29(b): 10 percent from January 1, 2027, 15 percent from January 1, 2028. Goods originating under CAFTA-DR are not subject to it (note 29(a))."
 
   s301_exempt:
     authority_key: "301"
@@ -579,6 +597,24 @@ reasons:
     statute: "19 U.S.C. 1862"
     mechanism: scope
     narrative: "Heading 9903.94.05 applies the 25% duty only to parts of passenger vehicles (sedans, sport utility vehicles, crossover utility vehicles, minivans and cargo vans) and light trucks classified in a provision listed in U.S. note 33(g). An article in a listed provision that is not such a part reports under 9903.94.06 and owes no automobile-parts duty (note 33(h)(ii)); a USMCA-qualifying part also reports under 9903.94.06 (note 33(h)(i)). To decide, establish what the article is designed and sold for: the part number's vehicle application (make, model and fitment), the buyer and its use, and the product literature. If it is such a part: 25% under 9903.94.05, and the reciprocal and Section 122 duties do not apply to it. If not: 9903.94.06, no automobile-parts duty."
+
+  s232_polysilicon_scope:
+    authority_key: "232"
+    status: conditional
+    short_label: "Also owes a per-kilogram or per-watt duty; does not reach articles without polysilicon"
+    legal_authority: "Proclamation 11052 (91 FR 51975); FR 2026-24712 (91 FR 79933), effective December 4, 2026; HTSUS chapter 99 U.S. note 42(a)-(e), headings 9903.45.40-.53"
+    statute: "19 U.S.C. 1862"
+    mechanism: scope
+    narrative: "U.S. note 42(a)(i) charges both an ad valorem rate (9903.45.40-.42) and a specific rate (9903.45.43-.50): $100 per kilogram on polysilicon ingots, doped wafers and doped chemical compounds, $0.22 per watt on photovoltaic cells, $0.38 per watt on photovoltaic modules. Polysilicon not in ingot form owes $21 per kilogram and no ad valorem rate. The specific rate reports under .43-.46 when the first unaffiliated U.S. sale is at or above that amount, or under a fixed contract finalized before August 6, 2026 (note 42(a)(ii)), and otherwise under .47-.50. Articles not made from polysilicon report under 9903.45.52 and .53 and owe neither (note 42(e)); goods under an approved onshoring plan report under 9903.45.51. To decide, establish whether the article is or contains polysilicon, its form, the net weight or rated watts, and the first U.S. sale."
+
+  s301_9903_91_05_increase:
+    authority_key: "301"
+    status: conditional
+    short_label: "Rate increases June 23, 2027; amount not yet announced"
+    legal_authority: "HTSUS chapter 99 U.S. note 31(f)(ii)"
+    statute: "19 U.S.C. 2411"
+    mechanism: scope
+    narrative: "U.S. note 31(f)(ii): the additional duty under heading 9903.91.05 shall be increased on June 23, 2027, and the U.S. Trade Representative will announce the amount at least 30 days before that date. Until it is announced, no total can be stated for entries on or after June 23, 2027."
 
   s232_semiconductor_criteria:
     authority_key: "232"

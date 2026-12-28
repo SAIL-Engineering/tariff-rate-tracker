@@ -434,9 +434,16 @@ def extract(text: str, hts: list[dict], revision: str) -> dict:
         rate = re.fullmatch(r'The duty provided in the applicable subheading\s*(?:\+|plus)\s*(\d+(?:\.\d+)?)%', heading.get('general', '').strip())
         if not rate:
             raise ValueError('Unsupported rate expression: '+code)
-        actions.append(dict(reporting_code=code, rate=float(rate[1])/100, heading=heading,
-                            locator=locator, source_text=span, source_text_sha256=sha(span.encode()), scopes=scope,
-                            **entry_window(span, heading['description'])))
+        action = dict(reporting_code=code, rate=float(rate[1])/100, heading=heading,
+                      locator=locator, source_text=span, source_text_sha256=sha(span.encode()), scopes=scope,
+                      **entry_window(span, heading['description']))
+        # Note 31(f)(ii): "shall be increased on June 23, 2027. The U.S. Trade
+        # Representative will announce the amount". From that day the printed
+        # rate is no longer the rate, and no source states the new one.
+        increase = re.search(r'shall be increased on ([A-Z][a-z]+ \d{1,2}, \d{4})', ' '.join(span.split()))
+        if increase:
+            action['rate_unstated_from'] = calendar_instant(increase[1])
+        actions.append(action)
     # The crane action is defined in the heading itself, not a note-31 table.
     # Preserve its superior text and full description instead of broadening it
     # to every crane in 8426.19.00. The exemption remains a separate claim.
@@ -468,16 +475,29 @@ def extract(text: str, hts: list[dict], revision: str) -> dict:
         heading_date=re.search(r'on or after ([A-Z][a-z]+ \d{1,2}, \d{4})',heading['description'])
         if not heading_date: raise ValueError('Missing maritime heading entry date')
         declared_day=datetime.strptime(heading_date[1],'%B %d, %Y').strftime('%Y-%m-%d')
-        if declared_day>'2026-10-22': continue
         evidence=Path(__file__).resolve().parents[1]/'resources/legal_evidence'
         original=(evidence/'2025-19568/notice.txt').read_text()
-        suspension=(evidence/'2025-19873/notice.txt').read_text()
         date=entry_window(original,'')
-        flat=' '.join(suspension.split())
-        suspended=re.search(r'12:01 a\.m\. Eastern Standard Time on ([A-Z][a-z]+ \d{1,2}, \d{4})',flat)
-        if not date['valid_from'] or not suspended or date['valid_from'][:10]!=declared_day:
-            raise ValueError('Unresolved maritime start/suspension')
-        until=datetime.strptime(suspended[1],'%B %d, %Y').strftime('%Y-%m-%dT00:01:00-05:00')
+        if date['valid_from'][:10]==declared_day:
+            suspension=(evidence/'2025-19873/notice.txt').read_text()
+            flat=' '.join(suspension.split())
+            suspended=re.search(r'12:01 a\.m\. Eastern Standard Time on ([A-Z][a-z]+ \d{1,2}, \d{4})',flat)
+            if not suspended: raise ValueError('Unresolved maritime start/suspension')
+            until=datetime.strptime(suspended[1],'%B %d, %Y').strftime('%Y-%m-%dT00:01:00-05:00')
+            citation='FR 2025-19873 suspension'
+            notices=[('2025-19568','2025-10-16'),('2025-19873','2025-11-13')]
+        else:
+            # A postponed start. Only the notice that set the heading's printed
+            # date proves it: 2026-22867 ends the suspension on January 9, 2027.
+            # An earlier printing (November 10, 2026) was postponed before it ran.
+            restart=' '.join((evidence/'2026-22867/notice.txt').read_text().split())
+            resumed=re.search(r'by deleting ``[A-Z][a-z]+ \d{1,2}, \d{4},\'\' and by inserting ``([A-Z][a-z]+ \d{1,2}, \d{4}),\'\' in lieu thereof',restart)
+            if not resumed: raise ValueError('Missing maritime restart instruction')
+            if resumed[1]!=heading_date[1]: continue
+            date=dict(valid_from=calendar_instant(resumed[1]),effective_clause=resumed[0],start_time_conflict=None)
+            until=None
+            citation='FR 2026-22867 further suspension through January 9, 2027'
+            notices=[('2025-19568','2025-10-16'),('2026-22867','2026-11-10')]
         start=rf'^[ \t]*\({letter}\)[ \t]*\n'
         if end:
             span=unique_span(note31,start,rf'^[ \t]*\({end}\)[ \t]*\n')
@@ -493,14 +513,14 @@ def extract(text: str, hts: list[dict], revision: str) -> dict:
         rate=re.search(r'\+\s*(\d+(?:\.\d+)?)%$',heading['general'])
         if not rate: raise ValueError('Unparsed maritime rate')
         actions.append(dict(reporting_code=code,rate=float(rate[1])/100,heading=heading,
-            locator=f'U.S. note 31({letter}); FR 2025-19568 Annex V.A; FR 2025-19873 suspension',
+            locator=f'U.S. note 31({letter}); FR 2025-19568 Annex V.A; {citation}',
             source_text=span,source_text_sha256=sha(span.encode()),
             scopes=[scope_record(positive,f'U.S. note 31({letter})',conditional=True)],
             valid_from=date['valid_from'],valid_until=until,effective_clause=date['effective_clause'],
             start_time_conflict=date['start_time_conflict'],
             program='maritime',country_scope='5700' if letter=='k' else 'all'))
         if not additional_sources:
-            for doc,day in [('2025-19568','2025-10-16'),('2025-19873','2025-11-13')]:
+            for doc,day in notices:
                 file=evidence/doc/'notice.txt'
                 additional_sources.append(dict(id='FR-'+doc,sha256=sha(file.read_bytes()),path=str(file),
                   url=f'https://www.govinfo.gov/content/pkg/FR-{day}/html/{doc}.htm',

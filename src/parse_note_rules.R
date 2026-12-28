@@ -243,7 +243,10 @@ extract_staged_rates <- function(flat) {
   # pointers live in the tariff-line footnote block (~line 36k) while the
   # schedules live in the notes (~line 15k), so "nearest preceding pointer"
   # silently attributes every schedule to the first one.
-  pre <- paste0('[Ff]or\\s+purposes\\s+of\\s+(?:sub)?heading[s]?\\s+',
+  # Two preamble forms: "for purposes of heading X ... as follows" (note 17/18)
+  # and "under column 1-general of heading X shall be phased in as follows"
+  # (note 29(b), Nicaragua).
+  pre <- paste0('(?:[Ff]or\\s+purposes\\s+of|column\\s+1-general\\s+of)\\s+(?:sub)?heading[s]?\\s+',
                 '((?:9903\\.\\d{2}\\.\\d{2}[, and]*)+)[^.]{0,400}?',
                 '(?:shall\\s+be\\s+as\\s+follows|as\\s+follows)')
   pm <- gregexpr(pre, flat, perl = TRUE)
@@ -252,9 +255,11 @@ extract_staged_rates <- function(flat) {
   if (length(pre_txt) == 0 || pre_pos[1] == -1) return(empty)
 
   # The schedule itself: a period followed by a percentage, dot leaders between.
-  sched <- paste0('If entered during the period from\\s+',
-                  '([A-Z][a-z]+\\s+\\d{1,2},\\s*\\d{4})\\s+through\\s+',
-                  '([A-Z][a-z]+\\s+\\d{1,2},\\s*\\d{4})\\s*[. ]*\\s*',
+  # Note 29(b) prints "though" for "through" and ends on an open stage ("If
+  # entered on or after January 1, 2028"), which has no closing date.
+  day <- '([A-Z][a-z]+\\s+\\d{1,2},\\s*\\d{4})'
+  sched <- paste0('If entered (?:during the period from\\s+',day,',?\\s+thr?ough\\s+',day,
+                  '|on or after\\s+',day,')\\s*[,. ]*\\s*',
                   '([0-9]+(?:\\.[0-9]+)?)\\s*%')
   sm <- gregexpr(sched, flat, perl = TRUE)
   rows <- regmatches(flat, sm)[[1]]
@@ -278,17 +283,42 @@ extract_staged_rates <- function(flat) {
 
   out <- map_dfr(seq_along(rows), function(i) {
     g <- regmatches(rows[i], regexec(sched, rows[i], perl = TRUE))[[1]]
-    if (length(g) < 4) return(tibble())
+    if (length(g) < 5) return(tibble())
+    open <- nzchar(g[4])
     tibble(
       ch99_codes     = codes_for[i],
-      effective_from = suppressWarnings(as.Date(g[2], format = '%B %d, %Y')),
-      effective_to   = suppressWarnings(as.Date(g[3], format = '%B %d, %Y')),
-      rate           = as.numeric(g[4]) / 100,
+      effective_from = suppressWarnings(as.Date(if (open) g[4] else g[2], format = '%B %d, %Y')),
+      effective_to   = if (open) as.Date(NA) else suppressWarnings(as.Date(g[3], format = '%B %d, %Y')),
+      rate           = as.numeric(g[5]) / 100,
       note_ref       = NA_character_,
       verbatim       = trimws(gsub('[[:space:]]+', ' ', rows[i])))
   })
   if (nrow(out) == 0) return(empty)
-  out %>% filter(!is.na(effective_from), !is.na(effective_to))
+  out %>% filter(!is.na(effective_from),
+                 !is.na(effective_to) | grepl('^If entered on or after', verbatim))
+}
+
+
+#' A revision's staged note rates, as extracted to resources/ch99_staged_rates.csv
+#'
+#' @param revision_id Revision whose own notes published the schedules
+#' @return Tibble in extract_staged_rates() form, empty when the revision has none
+load_staged_note_rates <- function(revision_id,
+                                   path = here::here('resources', 'ch99_staged_rates.csv')) {
+  x <- readr::read_csv(path, show_col_types = FALSE, col_types = readr::cols(
+    effective_from = readr::col_date(), effective_to = readr::col_date(),
+    rate = readr::col_double(), .default = readr::col_character()))
+  x[x$revision == revision_id, , drop = FALSE]
+}
+
+
+#' Stage starts of the schedules whose heading this revision still carries
+#'
+#' Shaped for legal_event_days(): each stage opens a legal state.
+staged_rate_events <- function(staged, ch99_data) {
+  live <- vapply(strsplit(staged$ch99_codes, ';', fixed = TRUE),
+                 function(codes) any(codes %in% ch99_data$ch99_code), logical(1))
+  lapply(staged$effective_from[live], function(day) list(effective_from = as.character(day)))
 }
 
 
@@ -303,7 +333,7 @@ staged_rate_on <- function(staged, ch99_code, on_date) {
   on_date <- as.Date(on_date)
   hit <- staged %>%
     filter(!is.na(ch99_codes), grepl(ch99_code, ch99_codes, fixed = TRUE),
-           effective_from <= on_date, effective_to >= on_date)
+           effective_from <= on_date, is.na(effective_to) | effective_to >= on_date)
   if (nrow(hit) == 0) return(NULL)
   list(rate = hit$rate[1], note_ref = hit$note_ref[1], verbatim = hit$verbatim[1])
 }

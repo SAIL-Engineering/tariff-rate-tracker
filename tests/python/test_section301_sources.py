@@ -35,6 +35,7 @@ class SourceTests(unittest.TestCase):
         cls.new = fixture('2026_rev_21')
         cls.maritime = fixture('2025_rev_27')
         cls.retroactive = fixture('2026_rev_11')
+        cls.postponed = fixture('2026_rev_24')
         if os.environ.get('S301_TEST_OUTPUT'):
             path = Path(os.environ['S301_TEST_OUTPUT'])
             path.mkdir(parents=True,exist_ok=True)
@@ -56,6 +57,27 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(inventory['9903.91.14'],'future_beyond_audit_cutoff')
         self.assertEqual(inventory['9903.88.09'],'expired_before_audit_period')
         self.assertEqual(inventory['9903.88.16'],'suspended')
+
+    def test_maritime_duties_restart_on_the_date_the_notice_sets(self):
+        # Revision 24 prints January 10, 2027, the date FR 2026-22867 inserts.
+        actions={a['reporting_code']:a for a in self.postponed[2]['actions'] if a['program']=='maritime'}
+        self.assertEqual(set(actions),{'9903.91.12','9903.91.14'})
+        for a in actions.values():
+            self.assertEqual((a['valid_from'],a['valid_until'],a['rate']),('2027-01-10T00:00:00-05:00',None,1.0))
+            self.assertIn('January 10, 2027',a['effective_clause'])
+        self.assertEqual({k:a['country_scope'] for k,a in actions.items()},{'9903.91.12':'5700','9903.91.14':'all'})
+        self.assertIn('FR-2026-22867',{s['id'] for s in self.postponed[2]['additional_sources']})
+        inventory={a['reporting_code']:a['disposition'] for a in self.postponed[2]['charge_inventory']}
+        self.assertEqual(inventory['9903.91.12'],'compiled_charge')
+
+    def test_a_superseded_restart_date_is_never_compiled(self):
+        # Revision 21 prints November 10, 2026, which was postponed before it ran.
+        self.assertFalse([a for a in self.new[2]['actions'] if a['program']=='maritime'])
+
+    def test_an_increase_announced_without_its_amount_is_dated(self):
+        a=next(a for a in self.postponed[2]['actions'] if a['reporting_code']=='9903.91.05')
+        self.assertEqual(a['rate_unstated_from'],'2027-06-23T00:00:00-04:00')
+        self.assertFalse([a['reporting_code'] for a in self.postponed[2]['actions'] if 'rate_unstated_from' in a and a['reporting_code']!='9903.91.05'])
 
     def test_dated_gloves_deletion(self):
         old={c for s in self.action('9903.91.05',False)['scopes'] for c in s['includes']}

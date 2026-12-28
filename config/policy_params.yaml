@@ -183,6 +183,15 @@ section_232_headings:
   wood_furniture:
     prefixes: ['9401614011', '9401614031', '9401616011', '9401616031']
     default_rate: 0.25
+    # Proclamation 10976 clause (5) as revised by Proclamation 11000 clause (1):
+    # "Effective January 1, 2027, the duty rate in clause 2 shall increase to 30
+    # percent and the duty rate in clause 3 shall increase to 50 percent ...
+    # except for countries with which the United States reaches an agreement"
+    # (9903.76.20-.24, below).
+    rate_steps:
+      - effective_date: '2027-01-01'
+        rate: 0.30
+        source: 'Proclamation 11000 of December 31, 2025, clause (1); 91 FR 1039; resources/legal_evidence/2026-00327'
     usmca_exempt: false
     ch99_code: '9903.76.02'          # note 37(d), upholstered wooden furniture
     ch99_code_by_country:
@@ -194,6 +203,10 @@ section_232_headings:
   kitchen_cabinets:
     prefixes: ['9403409060', '9403608093', '9403910080']
     default_rate: 0.25
+    rate_steps:
+      - effective_date: '2027-01-01'
+        rate: 0.50
+        source: 'Proclamation 11000 of December 31, 2025, clause (1); 91 FR 1039; resources/legal_evidence/2026-00327'
     usmca_exempt: false
     ch99_code: '9903.76.03'          # note 37(f), kitchen cabinets and vanities
     ch99_code_by_country:
@@ -265,6 +278,44 @@ section_232_headings:
     usmca_exempt: false
     end_use_exemption_share: 0.0   # uncalibrated, see todo.md Phase 5
     ch99_code: '9903.79.01'          # note 39(a)/(b), semiconductor articles
+  # Polysilicon and its derivatives: Proclamation 11052 (91 FR 51975) as clarified
+  # by FR 2026-24712 (91 FR 79933), U.S. note 42, effective 2026-12-04. Every
+  # covered article also owes a per-kilogram or per-watt duty (quantity_duties)
+  # that no row can hold, so the row states the ad valorem rate, names the facts
+  # and keeps its total unknown. Polysilicon not in ingot form owes the $21/kg
+  # alone (note 42(a)(i)); 2804.61.00 covers both forms.
+  polysilicon:
+    prefixes: ['28046100', '3818000020', '3818000040', '3818000045', '3818000050',
+               '3818000091', '85414200', '85414300']
+    default_rate: 0.15
+    usmca_exempt: false
+    ch99_code: '9903.45.40'
+    ch99_code_by_country:
+      '4120': '9903.45.42'           # United Kingdom, +10%
+      'eu': '9903.45.41'             # 15% including the column 1 rate
+      '5880': '9903.45.41'
+      '5800': '9903.45.41'
+      '5830': '9903.45.41'
+      '4419': '9903.45.41'           # Switzerland
+      '4411': '9903.45.41'           # Liechtenstein
+    scope_source: 'resources/legal_evidence/2026-24712'
+    scope_default: applied
+    scope_citation: 's232_polysilicon_scope'
+    required_shipment_facts: [is_polysilicon_or_made_from_polysilicon, polysilicon_is_in_ingot_form,
+                              polysilicon_first_sale_price_condition, net_weight_kg_or_rated_watts]
+    quantity_duties:
+      - prefixes: ['28046100']
+        ch99_codes: ['9903.45.43', '9903.45.47', '9903.45.44', '9903.45.48']
+        quantity_fact: net_weight_kg
+      - prefixes: ['3818000020', '3818000040', '3818000045', '3818000050', '3818000091']
+        ch99_codes: ['9903.45.44', '9903.45.48']
+        quantity_fact: net_weight_kg
+      - prefixes: ['85414200']
+        ch99_codes: ['9903.45.45', '9903.45.49']
+        quantity_fact: rated_watts
+      - prefixes: ['85414300']
+        ch99_codes: ['9903.45.46', '9903.45.50']
+        quantity_fact: rated_watts
 
 # --- Section 232 country exemptions (pre-March 2025) ---
 # TRQ/quota agreements and full exemptions from Proclamations 9705/9704.
@@ -897,8 +948,12 @@ section_301_forced_labor:
 # Controls how far forward daily series, ETR queries, and exports extend.
 # The last observed HTS revision is assumed to remain in force through this date,
 # subject to date-bounded policy overrides (Section 122 expiry, Swiss framework).
+# 2027-12-31: SAIL stops reading the last row at December 31 of its own year, so a
+# mid-year end would still be answered to year end by the row before it. The
+# dated changes the law already states inside 2027 are separate states:
+# docs/audits/2026-12-28-revision-24/README.md lists them.
 series_horizon:
-  end_date: '2026-12-31'
+  end_date: '2027-12-31'
 
 # --- Validation thresholds ---
 validation_thresholds:

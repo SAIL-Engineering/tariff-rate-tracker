@@ -1,0 +1,54 @@
+                   Harmonized Tariff Schedule of the United States (2026 Revision 24)
+
+                                              December 7, 2026
+
+                                               Change Record
+
+The modifications set forth in this change record reflect updates to the HTS following 2026 Revision 23
+published November 10, 2026. The change record does not include staged rates, endnotes or minor
+nonsubstantive format adjustments. The following chapter(s) are affected: 98 and 99.
+
+
+            Item changed                     Nature of change         Effective date         Source
+U.S. Note 6(g)(i), subch XX, ch 98         Modified              December 20, 2025       Notice
+9823.01.01                                 Errata                July 1, 2020            PP 10053
+9823.03.01                                 Errata                July 1, 2020            PP 10053
+9823.04.01                                 Errata                July 1, 2020            PP 10053
+U.S. note 42(a)–(e), subch III, ch 99      Established           December 4, 2026        Notice
+U.S. note 52(f)(7)–(8), subch III, ch 99   Modified              December 4, 2026        Notice
+U.S. note 52(f)(9), subch III, ch 99       Established           December 4, 2026        Notice
+9903.05.90                                 Modified              December 4, 2026        Notice
+9903.45.40                                 Established           December 4, 2026        Notice
+9903.45.41                                 Established           December 4, 2026        Notice
+9903.45.42                                 Established           December 4, 2026        Notice
+9903.45.43                                 Established           December 4, 2026        Notice
+9903.45.44                                 Established           December 4, 2026        Notice
+9903.45.45                                 Established           December 4, 2026        Notice
+9903.45.46                                 Established           December 4, 2026        Notice
+9903.45.47                                 Established           December 4, 2026        Notice
+9903.45.48                                 Established           December 4, 2026        Notice
+9903.45.49                                 Established           December 4, 2026        Notice
+9903.45.50                                 Established           December 4, 2026        Notice
+9903.45.51                                 Established           December 4, 2026        Notice
+9903.45.52                                 Established           December 4, 2026        Notice
+9903.45.53                                 Established           December 4, 2026        Notice
+     Term                                  Meaning
+              Establishment of two or more 10-digit statistical reporting
+              numbers under the listed HTS number, where it was
+Annotated     previously not subdivided into statistical reporting numbers
+Deleted       Removal of an HTS number or note
+Established   Insertion of a new HTS number or note
+              Cessation of legal effect of provision based upon a previously
+Expired       scheduled end date
+Modified      Change(s) to existing legal or statistical text in the HTS
+              Reactivation of a provision that was previously annotated,
+Restored      terminated, suspended or expired
+              Redesignation of existing legal or statistical text to a new
+Renumbered    alphabetical or numerical subdivision
+              The legal text is no longer in effect for a temporary period of
+Suspended     time; the suspension period may or may not be known
+              Rectification of a clerical error or minor editorial alteration so
+              that the text corresponds with the proclaimed source
+Errata        document which modified the HTS
+Terminated    The legal text is no longer in effect
+

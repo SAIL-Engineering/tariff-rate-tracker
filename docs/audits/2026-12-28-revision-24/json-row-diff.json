@@ -1,0 +1,467 @@
+{
+  "contract_version": "sail.revision-row-diff/v1",
+  "from_revision": "2026_rev_23",
+  "to_revision": "2026_rev_24",
+  "rows_before": 35805,
+  "rows_after": 35819,
+  "added": [
+    {
+      "htsno": "",
+      "indent": "1",
+      "description": "Goods provided for in subheading 0401.40.25, 0401.50.25, 0403.90.16, 2105.00.20 or 2202.99.28:",
+      "superior": "true",
+      "units": [],
+      "general": "",
+      "special": "",
+      "other": "",
+      "footnotes": null,
+      "quotaQuantity": null,
+      "additionalDuties": null,
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "",
+      "indent": "1",
+      "description": "Goods provided for in subheading 0401.50.75, 0402.21.90, 0403.90.65, 0403.90.78, 0405.10.20, 0405.20.30, 0405.20.70, 0405.90.20, 2106.90.26 or 2106.90.36:",
+      "superior": "true",
+      "units": [],
+      "general": "",
+      "special": "",
+      "other": "",
+      "footnotes": null,
+      "quotaQuantity": null,
+      "additionalDuties": null,
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.05.90",
+      "indent": "0",
+      "description": "Articles of aluminum, of steel or of copper or derivative aluminum or steel articles; passenger vehicles (sedans, sport utility vehicles, crossover utility vehicles, minivans and cargo vans) and light trucks; parts of passenger vehicles (sedans, sport utility vehicles, crossover utility vehicles, minivans and cargo vans) and light trucks; medium- and heavy-duty vehicles; parts of medium- and heavy-duty vehicles; wood products; patented pharmaceutical articles; semiconductor articles; and polysilicon, doped wafers and chemical compounds, photovoltaic cells and photovoltaic modules, as provided in subdivision (f) of U.S. note 52 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading",
+      "special": "The duty provided in the applicable subheading",
+      "other": "The duty provided in the applicable subheading",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.40",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.41–9903.45.42, and 9903.45.51, polysilicon ingots (provided for in subheading 2804.61.00), doped wafers and chemical compounds (provided for in statistical reporting numbers 3818.00.0020, 3818.00.0040, 3818.00.0045, 3818.00.0050 and 3818.00.0091), photovoltaic cells (provided for in subheading 8541.42.00), and photovoltaic modules (provided for in subheading 8541.43.00), as provided for in subdivisions (a)(i)–(ii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + 15%",
+      "special": "The duty provided in the applicable subheading + 15%",
+      "other": "The duty provided in the applicable subheading + 15%",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.41",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.40 and 9903.45.51, polysilicon ingots (provided for in subheading 2804.61.00) doped wafers and chemical compounds (provided for in statistical reporting numbers 3818.00.0020, 3818.00.0040, 3818.00.0045, 3818.00.0050 and 3818.00.0091), photovoltaic cells (provided for in subheading 8541.42.00), and photovoltaic modules (provided for in subheading 8541.43.00), that are the product of Liechtenstein, Japan, South Korea, Switzerland, Taiwan or of a member nation of the European Union, as provided for in subdivisions (a)(i)–(ii) and (c) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "15%",
+      "special": "15%",
+      "other": "No change",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.42",
+      "indent": "0",
+      "description": "Except as provided for in heading 9903.45.40 and 9903.45.51, polysilicon ingots (provided for in subheading 2804.61.00) doped wafers and chemical compounds (provided for in statistical reporting numbers 3818.00.0020, 3818.00.0040, 3818.00.0045, 3818.00.0050 and 3818.00.0091), photovoltaic cells (provided for in subheading 8541.42.00), and photovoltaic modules (provided for in subheading 8541.43.00) that are the product of the United Kingdom, as provided for in subdivisions (a)(i)–(ii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + 10%",
+      "special": "The duty provided in the applicable subheading + 10%",
+      "other": "No change",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.43",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.47 and 9903.45.51, polysilicon not in ingot form provided for in subheading 2804.61.00, as provided for in subdivisions (a)(i)–(ii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $21/kg",
+      "special": "The duty provided in the applicable subheading + $21/kg",
+      "other": "The duty provided in the applicable subheading + $21/kg",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.44",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.48 and 9903.45.51, polysilicon ingots (provided for in subheading 2804.61.00) and doped wafers and chemical compounds (provided for in statistical reporting numbers 3818.00.0020, 3818.00.0040, 3818.00.0045, 3818.00.0050 and 3818.00.0091), as provided for in subdivisions (a)(i)–(ii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $100/kg",
+      "special": "The duty provided in the applicable subheading + $100/kg",
+      "other": "The duty provided in the applicable subheading + $100/kg",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.45",
+      "indent": "0",
+      "description": "Except as provided for in headings 9904.45.49 and 9903.45.51, photovoltaic cells provided for in subheading 8541.42.00, as provided for in subdivisions (a)(i)–(ii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $0.22/watt",
+      "special": "The duty provided in the applicable subheading + $0.22/watt",
+      "other": "The duty provided in the applicable subheading + $0.22/watt",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.46",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.50–9903.45.51, photovoltaic modules provided for in subheading 8541.43.00, as provided for in subdivisions (a)(i)-(ii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $0.38/watt",
+      "special": "The duty provided in the applicable subheading + $0.38/watt",
+      "other": "The duty provided in the applicable subheading + $0.38/watt",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.47",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.43 and 9903.45.51, polysilicon not in ingot form provided for in subheading 2804.61.00, as provided for in subdivisions (a)(i) and (iii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $21/kg",
+      "special": "The duty provided in the applicable subheading + $21/kg",
+      "other": "The duty provided in the applicable subheading + $21/kg",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.48",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.44 and 9903.45.51 polysilicon ingots (provided for in subheading 2804.61.00) and doped wafers and chemical compounds (provided for in statistical reporting numbers 3818.00.0020, 3818.00.0040, 3818.00.0045, 3818.00.0050 and 3818.00.0091), as provided for in subdivisions (a)(i) and (iii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $100/kg",
+      "special": "The duty provided in the applicable subheading + $100/kg",
+      "other": "The duty provided in the applicable subheading + $100/kg",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.49",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.45 and 9903.45.51, photovoltaic cells provided for in subheading 8541.42.00, as provided for in subdivisions (a)(i) and (iii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $0.22/watt",
+      "special": "The duty provided in the applicable subheading + $0.22/watt",
+      "other": "The duty provided in the applicable subheading + $0.22/watt",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.50",
+      "indent": "0",
+      "description": "Except as provided for in headings 9903.45.46 and 9903.45.51, photovoltaic modules provided for in subheading 8541.43.00, as provided for in subdivisions (a)(i) and (iii) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading + $0.38/watt",
+      "special": "The duty provided in the applicable subheading + $0.38/watt",
+      "other": "The duty provided in the applicable subheading + $0.38/watt",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.51",
+      "indent": "0",
+      "description": "Polysilicon (provided for in subheading 2804.61.00), doped wafers (provided for in statistical reporting numbers 3818.00.0020, 3818.00.0040, 3818.00.0045 and 3818.00.0050), photovoltaic cells (provided for in subheading 8541.42.00) and equipment to produce such goods imported for companies subject to an onshoring plan approved by the Secretary of Commerce, as provided for in subdivision (d) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "No change",
+      "special": "No change",
+      "other": "No change",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.52",
+      "indent": "0",
+      "description": "Polysilicon not in ingot form (provided for in subheading 2804.61.00); doped chemical compounds (provided for in statistical reporting number 3818.00.0091), photovoltaic cells (provided for in subheading 8541.42.00) and photovoltaic modules (provided for in subheading 8541.43.00) not made from polysilicon, as provided for in subdivision (e) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "No change",
+      "special": "No change",
+      "other": "No change",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.45.53",
+      "indent": "0",
+      "description": "Silicon articles (provided for in subheading 2804.61.00) that do not contain polysilicon; doped chemical compounds (provided for in statistical reporting number 3818.00.0091), photovoltaic cells (provided for in subheading 8541.42.00) and photovoltaic modules (provided for in subheading 8541.43.00) not made from polysilicon, as provided for in subdivision (e) of U.S. note 42 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "No change",
+      "special": "No change",
+      "other": "No change",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    }
+  ],
+  "removed": [
+    {
+      "htsno": "",
+      "indent": "1",
+      "description": "Goods provided for in subheading 0401.40.25, 0401.50.25, 0403.90.16, 2105.00.20 or 2209.99.28:",
+      "superior": "true",
+      "units": [],
+      "general": "",
+      "special": "",
+      "other": "",
+      "footnotes": null,
+      "quotaQuantity": null,
+      "additionalDuties": null,
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "",
+      "indent": "1",
+      "description": "Goods provided for in subheading 0401.50.70, 0402.21.90, 0403.90.65, 0403.90.78, 0405.10.20, 0405.20.30, 0405.20.70, 0405.90.20, 2106.9026 or 2106.90.36:",
+      "superior": "true",
+      "units": [],
+      "general": "",
+      "special": "",
+      "other": "",
+      "footnotes": null,
+      "quotaQuantity": null,
+      "additionalDuties": null,
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "",
+      "indent": "1",
+      "description": "Goods provided for in subheading 0406.10.08, 0406.10,18, 0406.10.28, 0406.10.38, 0406.10.48, 0406.10.58, 0406.10.68, 0406.10.78, 0406.10.88, 0406.20.28, 0406.20.33, 0406.20.39, 0406.20. 48, 0406.20.53, 0406.20.63, 0406.20.67, 0406.20. 71, 0406.20.75, 0406.20.79, 0406.20.83, 0406.20.87, 0406.20.91, 0406.30.18, 0406.30.28, 0406.30,38, 0406.30.48, 0406.30.53, 0406.30.63, 0406.30.67, 0406.30.71, 0406.30.75, 0406.30.79, 0406.30.83, 0406.30.87, 0406.30.91, 0406.40.70, 0406.90.12, 0406.90.18, 0406.90.32, 0406.90.37, 0406.90.42, 0406.90.48, 0406.90.54, 0406.90.68, 0406.90. 74, 0406.90. 78, 0406.90. 84, 0406.90.88. 0406.90.92, 0406.90.94, 0406.90.97 or 0406.90.36:",
+      "superior": "true",
+      "units": [],
+      "general": "",
+      "special": "",
+      "other": "",
+      "footnotes": null,
+      "quotaQuantity": null,
+      "additionalDuties": null,
+      "addiitionalDuties": null
+    },
+    {
+      "htsno": "9903.05.90",
+      "indent": "0",
+      "description": "Articles of aluminum, of steel or of copper or derivative aluminum or steel articles; passenger vehicles (sedans, sport utility vehicles, crossover utility vehicles, minivans and cargo vans) and light trucks; parts of passenger vehicles (sedans, sport utility vehicles, crossover utility vehicles, minivans and cargo vans) and light trucks; medium- and heavy-duty vehicles; parts of medium- and heavy-duty vehicles; wood products; patented pharmaceutical articles; and semiconductor articles, as provided in subdivision (f) of U.S. note 52 to this subchapter",
+      "superior": null,
+      "units": [],
+      "general": "The duty provided in the applicable subheading",
+      "special": "The duty provided in the applicable subheading",
+      "other": "The duty provided in the applicable subheading",
+      "footnotes": [
+        {
+          "columns": [
+            "stat",
+            "units"
+          ],
+          "marker": "1",
+          "value": " See chapter 99 statistical note 1. ",
+          "type": "footnote"
+        }
+      ],
+      "quotaQuantity": null,
+      "additionalDuties": "",
+      "addiitionalDuties": null
+    }
+  ],
+  "base_rate_changes": 0,
+  "note": "Base rows compared on general, special and other for every chapter 1-97 number."
+}

@@ -9,6 +9,7 @@
 //   node scripts/push-to-motherduck.mjs --revision 2025_rev_25
 //   node scripts/push-to-motherduck.mjs --only-revisions 2019,2020,2021   # push a set/range (year prefixes or exact rev_ids); one product_base_rates rebuild at the end
 //   node scripts/push-to-motherduck.mjs --only-revisions 2025,2026 --add-columns   # same, first adding columns the build now emits that the cloud table lacks (nullable; never drops or retypes)
+//   node scripts/push-to-motherduck.mjs --only-revisions 2026_rev_23 --withdraw 2026_rev_24   # undo a revision: delete its rows in the same transaction that puts the previous one's earlier partition back
 //   node scripts/push-to-motherduck.mjs --post-only          # recluster + rebuild product_base_rates on the existing rates table
 //   node scripts/push-to-motherduck.mjs --post-only --resume # finish a recluster that died part-way: keeps rates_new, copies only the revisions it lacks
 //   node scripts/push-to-motherduck.mjs --dry-run
@@ -373,7 +374,7 @@ function matchRevisions(allRevisions, tokens) {
 // whole materialized table (batched per-revision for memory safety), so calling
 // it after every revision — as the single-revision path does — would repeat the
 // full rebuild N times. We load all partitions first, then rebuild once.
-async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns }) {
+async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns, withdraw = [] }) {
   if (revisions.length === 0) {
     fail('--only-revisions matched no local partitions under ' + PARQUET_PATH);
   }
@@ -386,15 +387,16 @@ async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns }) {
     first: revisions[0],
     last: revisions[revisions.length - 1],
     revisions,
+    ...(withdraw.length ? { withdraw } : {}),
   });
 
-  await preflightPartitionIntervals(conn, revisions, revisionGlob);
+  await preflightPartitionIntervals(conn, revisions, revisionGlob, { withdrawn: withdraw });
   // Before any revision is replaced: INSERT BY NAME fails on a column the
   // cloud table lacks, which would roll back revision one and stop.
   await ensureRatesColumns(conn, revisions.map(revisionGlob), { addColumns, dryRun, log });
 
   if (dryRun) {
-    log('dry_run.skip', { op: 'incremental_many', would_replace: revisions });
+    log('dry_run.skip', { op: 'incremental_many', would_replace: revisions, ...(withdraw.length ? { would_withdraw: withdraw } : {}) });
     return;
   }
 
@@ -412,6 +414,7 @@ async function incrementalReplaceMany(conn, revisions, { dryRun, addColumns }) {
     log('exec.incremental.start', { revision, index: i + 1, of: revisions.length });
     try {
       await conn.run('BEGIN');
+      if (i === 0) for (const gone of withdraw) await conn.run(`DELETE FROM rates WHERE revision = '${gone}'`);
       await conn.run(`DELETE FROM rates WHERE revision = '${revision}'`);
       await conn.run(`
         INSERT INTO rates BY NAME
@@ -450,6 +453,7 @@ async function main() {
     options: {
       revision: { type: 'string' },
       'only-revisions': { type: 'string' },
+      withdraw: { type: 'string' },
       'dry-run': { type: 'boolean' },
       'confirm-drop': { type: 'boolean' },
       'post-only': { type: 'boolean' },
@@ -484,6 +488,13 @@ async function main() {
   }
   if (values.revision && values['only-revisions']) {
     fail('use either --revision (one) or --only-revisions (a set), not both');
+  }
+  const withdraw = (values.withdraw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (withdraw.length && !values['only-revisions']) {
+    fail('--withdraw goes with --only-revisions: name the revisions that cover its dates again');
+  }
+  if (withdraw.some((w) => !/^20\d{2}_(basic|rev_\d+)$/.test(w))) {
+    fail('--withdraw takes whole revision names, for example 2026_rev_24');
   }
   if (addColumns && !(values.revision || values['only-revisions'])) {
     fail('--add-columns applies to --revision / --only-revisions; a full rebuild recreates rates with every column');
@@ -557,7 +568,8 @@ async function main() {
       .map((s) => s.trim())
       .filter(Boolean);
     const matched = matchRevisions(listRevisions(), tokens);
-    await incrementalReplaceMany(conn, matched, { dryRun, addColumns });
+    if (matched.some((m) => withdraw.includes(m))) fail('a revision cannot be both pushed and withdrawn');
+    await incrementalReplaceMany(conn, matched, { dryRun, addColumns, withdraw });
   } else {
     await fullRebuildBatched(conn, { dryRun, confirmDrop, limit });
   }

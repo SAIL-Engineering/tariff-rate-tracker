@@ -774,7 +774,7 @@ calculate_rates_for_revision <- function(
   # See upstream eval s232_auto_effective_date_2026-04-28.
   # Legal candidate windows are independent of revision publication. Proc. 11051
   # starts during rev_16; filtering first would lose its scope until rev_17.
-  s201_quartz <- build_s201_quartz_candidates(ch99_data, effective_date)
+  s201_quartz <- build_s201_quartz_candidates(ch99_data, effective_date, valid_until = state_until)
   ch99_data <- filter_active_ch99(ch99_data, as.Date(effective_date))
 
   # If s232_rates was extracted upstream from unfiltered ch99_data
@@ -1330,6 +1330,7 @@ calculate_rates_for_revision <- function(
   wood_products <- character(0)
   mhd_products <- character(0)
   semi_products <- character(0)
+  polysilicon_products <- character(0)
 
   if (s232_rates$has_232) {
     # --- Identify covered products by prefix matching ---
@@ -1367,7 +1368,8 @@ calculate_rates_for_revision <- function(
         mhd_vehicles     = s232_rates$mhd_rate > 0,
         mhd_parts        = s232_rates$mhd_rate > 0,
         buses            = s232_rates$mhd_rate > 0,
-        semiconductors   = s232_rates$semi_rate > 0
+        semiconductors   = s232_rates$semi_rate > 0,
+        polysilicon      = '9903.45.40' %in% ch99_data$ch99_code
       )
 
       for (tariff_name in names(s232_headings)) {
@@ -1383,12 +1385,14 @@ calculate_rates_for_revision <- function(
         scope_evidence <- match_s232_heading_products(products, cfg, here())
         matched <- scope_evidence$products
 
+        if (tariff_name == 'polysilicon') polysilicon_products <- matched
+
         heading_product_lists[[tariff_name]] <- list(
           products = matched,
           scope_matches = scope_evidence$matches,
           scope_source = scope_evidence$source_path,
           scope_sha256 = scope_evidence$source_sha256,
-          rate = cfg$default_rate %||% s232_rates$auto_rate,
+          rate = s232_heading_rate_on(cfg, effective_date) %||% s232_rates$auto_rate,
           usmca_exempt = cfg$usmca_exempt %||% FALSE
         )
 
@@ -1628,7 +1632,7 @@ calculate_rates_for_revision <- function(
     # in 2026 revisions copper resolves to 'absent_in_revision' and is reported,
     # rather than citing a heading that no longer exists.
     .s232_program_headings <- resolve_s232_program_headings(
-      s232_headings, ch99_data, params = pp)
+      s232_headings, ch99_data, params = pp, effective_date = effective_date)
     if (nrow(.s232_program_headings) > 0) {
       .ph_bad <- .s232_program_headings %>%
         filter(status != 'ok') %>%
@@ -2001,47 +2005,44 @@ calculate_rates_for_revision <- function(
       }
     }
   }
-  all_wood_products <- unique(c(wood_softwood_products, wood_furn_products))
-
-  if (nrow(s232_rates$wood_deal_rates) > 0 && length(all_wood_products) > 0) {
-    for (i in seq_len(nrow(s232_rates$wood_deal_rates))) {
-      deal <- s232_rates$wood_deal_rates[i, ]
-      census_codes <- iso_to_census_vec(deal$country)
+  # U.S. note 37(h)-(m): 9903.76.20-.24 cover subdivisions (d) and (f), upholstered
+  # furniture and kitchen cabinets. Softwood (subdivision (b)) stays at 9903.76.01
+  # for every origin.
+  # Note 42: 9903.45.41 (15% including column 1) and .42 (United Kingdom, +10%)
+  # replace 9903.45.40 for polysilicon the same way.
+  heading_deals <- bind_rows(
+    s232_rates$wood_deal_rates %>% mutate(program = 'wood_deal'),
+    s232_rates$polysilicon_deal_rates %>% mutate(program = 'polysilicon_deal'))
+  if (nrow(heading_deals) > 0) {
+    for (code in unique(heading_deals$ch99_code)) {
+      deal <- heading_deals %>% filter(ch99_code == code)
+      deal_products <- if (deal$program[1] == 'wood_deal') wood_furn_products else polysilicon_products
+      if (length(deal_products) == 0) next
+      census_codes <- intersect(deal$country, countries)
       if (length(census_codes) == 0) next
+      deal_rate <- deal$rate[1]
 
       # Capture for emit (same shape as auto deals).
       denorm_state_s232_deals[[length(denorm_state_s232_deals) + 1L]] <- list(
-        program       = deal$program %||% 'wood_deal',
+        program       = deal$program[1],
         census_codes  = census_codes,
-        deal_products = all_wood_products,
-        rate          = deal$rate,
-        rate_type     = deal$rate_type
+        deal_products = deal_products,
+        rate          = deal_rate,
+        rate_type     = deal$rate_type[1]
       )
 
-      # Wood deals apply to all wood products (softwood + furniture/cabinets)
-      if (deal$rate_type == 'floor') {
-        rates <- rates %>%
-          mutate(
-            rate_232 = if_else(
-              hts10 %in% all_wood_products & country %in% census_codes,
-              pmax(deal$rate - base_rate, 0),
-              rate_232
-            )
-          )
+      applies <- rates$hts10 %in% deal_products & rates$country %in% census_codes
+      if (deal$rate_type[1] == 'floor') {
+        rates$rate_232[applies] <- pmax(deal_rate - rates$base_rate[applies], 0)
         if (!'floor_rate_232' %in% names(rates)) rates$floor_rate_232 <- NA_real_
-        rates$floor_rate_232[rates$hts10 %in% all_wood_products & rates$country %in% census_codes] <- deal$rate
+        rates$floor_rate_232[applies] <- deal_rate
       } else {
-        rates <- rates %>%
-          mutate(
-            rate_232 = if_else(
-              hts10 %in% all_wood_products & country %in% census_codes,
-              deal$rate,
-              rate_232
-            )
-          )
+        rates$rate_232[applies] <- deal_rate
       }
-      n_affected <- sum(rates$hts10 %in% all_wood_products & rates$country %in% census_codes)
-      n_deal_overrides <- n_deal_overrides + n_affected
+      # The agreement rate replaces the general one on the program's action
+      # column too, so nothing reads the replaced 25% / 30% / 50% as owed.
+      rates$rate_232_other[applies] <- rates$rate_232[applies]
+      n_deal_overrides <- n_deal_overrides + sum(applies)
     }
   }
 
@@ -2224,7 +2225,8 @@ calculate_rates_for_revision <- function(
       # an EU passenger car under 9903.94.51 should keep max(0.15 - base, 0),
       # not be zeroed by the annex_2 catch-all).
       heading_program_products <- unique(c(auto_products, mhd_products,
-                                           wood_products, semi_products))
+                                           wood_products, semi_products,
+                                           polysilicon_products))
       rates <- rates %>%
         mutate(rate_232 = case_when(
           hts10 %in% heading_program_products ~ rate_232,
@@ -2949,6 +2951,12 @@ calculate_rates_for_revision <- function(
       statutory_rate_section_201 = rate_section_201,
       statutory_rate_other       = rate_other
     )
+  # A heading whose note announces an increase without its amount (9903.91.05 from
+  # 2027-06-23): the printed rate is kept as the last published figure, and no
+  # statutory rate or total is stated.
+  s301_unstated_codes <- s301_unstated_rate_codes(s301_source, effective_date)
+  s301_unstated <- rates$country == CTY_CHINA & rates$ch99_src_301 %in% s301_unstated_codes
+  rates$statutory_rate_301[s301_unstated] <- NA_real_
   if ('s301_scope_requires_inputs' %in% names(rates)) {
     rates$s301_scope_requires_inputs <- coalesce(rates$s301_scope_requires_inputs,FALSE)
     rates$statutory_rate_301[rates$s301_scope_requires_inputs] <- NA_real_
@@ -3352,6 +3360,29 @@ calculate_rates_for_revision <- function(
   }
 
 
+  # 6b0b-2. Section 301 Nicaragua (90 FR 60850; heading 9903.89.01, U.S. note 29).
+  #       The heading is printed at its first stage (+ 0%); note 29(b) publishes
+  #       the phase-in (10% from 2027-01-01, 15% from 2028-01-01), read from the
+  #       revision's own notes. All products of Nicaragua entered under column 1.
+  #       Goods originating under CAFTA-DR are outside it (note 29(a)): a claim
+  #       the entry makes, so it lowers the modeled rate by the measured
+  #       preference share and never the statutory one.
+  if (!exists('load_staged_note_rates', mode = 'function')) source(here('src', 'parse_note_rules.R'))
+  ni_stage <- if ('9903.89.01' %in% ch99_data$ch99_code)
+    staged_rate_on(load_staged_note_rates(revision_id), '9903.89.01', effective_date) else NULL
+  if (!is.null(ni_stage) && ni_stage$rate > 0) {
+    ni_rows <- rates$country %in% S301_ORIGIN_ACTION_COUNTRIES[['9903.89.01']] &
+      as.integer(substr(rates$hts10, 1, 2)) <= 97
+    rates$rate_301[ni_rows] <- ni_stage$rate *
+      (1 - coalesce(rates$modeled_mfn_exemption_share[ni_rows], 0))
+    rates$statutory_rate_301[ni_rows] <- ni_stage$rate
+    rates$ch99_src_301[ni_rows] <- '9903.89.01'
+    message('  Section 301 Nicaragua: ', round(ni_stage$rate * 100), '% on ', sum(ni_rows),
+            ' product-country pairs (note 29(b): ', ni_stage$verbatim, ')')
+    rates <- record_duty(rates, '7c2', 's301', 'rate_301', 's301_nicaragua_note29',
+                         citation_key = 's301_nicaragua', ch99_code_col = 'ch99_src_301')
+  }
+
   # 6b0c. Apply Section 338 Canada (19 U.S.C. 1338; 91 FR 46653 et seq.,
   #       effective 2026-08-22 after suspension). Three proclamations of 2026-07-20 — dairy, motor
   #       vehicles, alcoholic beverages — each 50% on an Annex II list.
@@ -3477,6 +3508,8 @@ calculate_rates_for_revision <- function(
       heading_candidate_lists$auto_parts$products %||% character(), s232_headings$auto_parts,
       scope_matches = heading_candidate_lists$auto_parts$scope_matches)
   }
+  if (length(polysilicon_products) > 0)
+    rates <- mark_s232_polysilicon_scope(rates, polysilicon_products, s232_headings$polysilicon)
   if (!is.null(s232_note16_projection)) {
     rates <- mark_s232_note16_scope(rates,s232_note16_projection)
   }
@@ -3554,7 +3587,9 @@ calculate_rates_for_revision <- function(
   rates <- rates %>%
     mutate(
       revision = revision_id,
-      effective_date = as.Date(effective_date)
+      # .env: a frame seeded from the empty schema already has an effective_date
+      # column (all NA), and SAIL picks a row by this date.
+      effective_date = as.Date(.env$effective_date)
     )
 
   # 9b. Join rate tier columns from products (special, column 2, duty basis, etc.)
@@ -3587,6 +3622,16 @@ calculate_rates_for_revision <- function(
   if (all(c('base_rate_source', 'calc_status') %in% names(rates))) {
     rates$calc_status <- dplyr::coalesce(column2_calc_status(rates$base_rate_source),
                                          rates$calc_status)
+  }
+
+  # An added duty this row cannot price leaves the total unknown, which every
+  # consumer reads from calc_status (apply_percentage_total_rule, SAIL's
+  # baseDutyCompleteness): polysilicon's per-unit duty, and a Section 301 rate
+  # announced without its amount.
+  if ('calc_status' %in% names(rates)) {
+    unpriced <- rates$hts10 %in% polysilicon_products |
+      (rates$country == CTY_CHINA & rates$ch99_src_301 %in% s301_unstated_codes)
+    rates$calc_status[unpriced] <- 'needs_manual_review'
   }
 
   # Serialize special_programs list-column to JSON string for Parquet compatibility
@@ -3704,7 +3749,9 @@ calculate_rates_for_revision <- function(
     cc = if (exists('cc', inherits = FALSE)) cc else NULL,
     ch99_other = ch99_other,
     s301_exclusions = s301_exclusions,
-    s201_quartz = if (exists('s201_quartz', inherits = FALSE)) s201_quartz else NULL
+    s201_quartz = if (exists('s201_quartz', inherits = FALSE)) s201_quartz else NULL,
+    s232_quantity_duties = if (length(polysilicon_products) > 0)
+      s232_polysilicon_quantity_duties(polysilicon_products, s232_headings$polysilicon, ch99_data) else NULL
   )
 
   # 9d. Assemble and evaluate shipment rules after completing the aggregate

@@ -257,6 +257,10 @@ classify_resolution_status <- function(ch99_code, country_type) {
     # requires-more-facts determination (both tiers, note-41(c) exemptions) in
     # ch99_rules_json via build_s201_quartz_candidates().
     grepl('^9903\\.45\\.3[01]', ch99_code) ~ 'handled_by_s201_determination',
+    # Section 232 polysilicon (Proclamation 11052, U.S. note 42): the ad valorem
+    # headings through the polysilicon program in section_232_headings, the
+    # per-unit ones as rules that need the quantity.
+    grepl('^9903\\.45\\.(4[0-9]|5[0-3])', ch99_code) ~ 'handled_by_s232_polysilicon',
     country_type != 'unknown' ~ 'resolved_by_parser',
     # Section 338 Canada (19 U.S.C. 1338; Proclamation 11047 and siblings of
     # 2026-07-20, eff. 2026-08-19). PREDICTED headings 9903.03.12-.14 — §122's
@@ -603,7 +607,8 @@ check_ch99_completeness <- function(ch99_data, ch99_other = NULL,
   # must be claimed by a §201 status (extractor / determination / TRQ) or go
   # through the unresolved path above and its allowlist.
   s201_claimed <- c('handled_by_s201_extractor', 'handled_by_s201_determination',
-                    'not_duty_relevant_trq', 'unresolved_s201', 'unresolved')
+                    'not_duty_relevant_trq', 'unresolved_s201', 'unresolved',
+                    'handled_by_s232_polysilicon')
   s201_unclaimed_rated <- ch99_data %>%
     filter(grepl('^9903\\.(40|41|45|46|47)', ch99_code),
            !is.na(rate), rate > 0,

@@ -1,0 +1,10 @@
+{
+  "source_id": "FR-2025-23892",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2025-12-29/html/2025-23892.htm",
+  "publication_date": "2025-12-29",
+  "citation": "90 FR 60850-60851; Nicaragua Section 301 action, heading 9903.89.01 and U.S. note 29: 0 percent January 1, 2026, 10 percent January 1, 2027, 15 percent January 1, 2028",
+  "artifact": "notice.txt",
+  "sha256": "7de48cfdc084c95ea977fc9c7f52e9d8238eb478dd8dc7b08b694cd127f34534",
+  "artifact_kind": "govinfo_primary_source_text",
+  "status": "verified_staged_rate_source"
+}

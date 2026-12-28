@@ -1,0 +1,10 @@
+{
+  "source_id": "FR-2026-00327",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2026-01-09/html/2026-00327.htm",
+  "publication_date": "2026-01-09",
+  "citation": "91 FR 1039-1041; Proclamation 11000 of December 31, 2025, clause (1): upholstered wooden furniture rises to 30 percent and kitchen cabinets and vanities to 50 percent effective January 1, 2027, except for countries with an agreement",
+  "artifact": "notice.txt",
+  "sha256": "c1e1574575605272b9a5bad2284d14f27ecdd629d9ecd69f2b04d56199171e2b",
+  "artifact_kind": "govinfo_primary_source_text",
+  "status": "verified_rate_step_source"
+}

@@ -2117,7 +2117,8 @@ S232_HEADING_PROGRAM_ACTION <- c(
   mhd_vehicles       = 'rate_232_other',
   mhd_parts          = 'rate_232_other',
   buses              = 'rate_232_other',
-  semiconductors     = 'rate_232_other'
+  semiconductors     = 'rate_232_other',
+  polysilicon        = 'rate_232_other'
 )
 
 
@@ -2144,7 +2145,7 @@ S232_HEADING_PROGRAM_ACTION <- c(
 #' @return tibble(program, country, ch99_code, config_rate, published_rate,
 #'   status) — country is NA for the program default
 resolve_s232_program_headings <- function(s232_headings, ch99_data,
-                                          params = NULL) {
+                                          params = NULL, effective_date = NULL) {
   empty <- tibble(program = character(0), country = character(0),
                   ch99_code = character(0), config_rate = numeric(0),
                   published_rate = numeric(0), status = character(0))
@@ -2170,6 +2171,14 @@ resolve_s232_program_headings <- function(s232_headings, ch99_data,
     base <- tibble(program = nm, country = NA_character_,
                    ch99_code = cfg$ch99_code %||% NA_character_,
                    config_rate = rate)
+    # A proclaimed step takes effect before the schedule prints it: from
+    # 2027-01-01 the wood headings owe 30% / 50% while Revision 24 still reads
+    # 25%. Either published figure identifies the heading.
+    if (!is.null(effective_date) && !is.null(cfg$rate_steps)) {
+      step <- s232_heading_rate_on(cfg, effective_date)
+      printed <- pub$published_rate[match(base$ch99_code, pub$ch99_code)]
+      if (isTRUE(abs(printed - step) <= 1e-9)) base$config_rate <- step
+    }
     byc <- cfg$ch99_code_by_country
     if (!is.null(byc) && length(byc) > 0) {
       base <- bind_rows(base, map_dfr(names(byc), function(k) {
@@ -2204,6 +2213,22 @@ resolve_s232_program_headings <- function(s232_headings, ch99_data,
       abs(published_rate - config_rate) > 1e-9 ~ 'rate_mismatch',
       TRUE                    ~ 'ok'
     ))
+}
+
+
+#' A §232 heading program's rate on a date
+#'
+#' `default_rate`, or the last of `rate_steps` in force: a proclamation can set a
+#' later increase that the HTS does not print until it happens (Proclamation
+#' 11000 raises upholstered furniture to 30% and kitchen cabinets to 50% on
+#' 2027-01-01). Each step names its source.
+s232_heading_rate_on <- function(cfg, effective_date) {
+  rate <- cfg$default_rate
+  for (step in cfg$rate_steps) {
+    if (is.null(step$source)) stop('A Section 232 rate step needs its source')
+    if (as.Date(step$effective_date) <= as.Date(effective_date)) rate <- step$rate
+  }
+  rate
 }
 
 
@@ -2383,6 +2408,10 @@ apply_percentage_total_rule <- function(df) {
     base <- df$base_rate[known]
     df$total_rate[known] <- ifelse(is.na(base), 0, base) + df$total_additional[known]
   }
+  # An added duty the row cannot price (a per-kilogram or per-watt §232 rate)
+  # leaves the total unknown whatever the base, a Column 2 base included.
+  if ('s232_scope_citation' %in% names(df))
+    unknown_pct <- unknown_pct | coalesce(df$s232_scope_citation == 's232_polysilicon_scope', FALSE)
   df$total_rate[unknown_pct] <- NA_real_
   if ('statutory_total_rate' %in% names(df)) {
     df$statutory_total_rate[unknown_pct] <- NA_real_
@@ -2702,7 +2731,8 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
                                    cc = NULL,
                                    ch99_other = NULL,
                                    s301_exclusions = NULL,
-                                   s201_quartz = NULL) {
+                                   s201_quartz = NULL,
+                                   s232_quantity_duties = NULL) {
   n <- nrow(rates)
   if (n == 0) {
     rates$duty_provenance_json <- character(0)
@@ -2808,13 +2838,17 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     !is.na(c232) & grepl('^9903\\.79', c232) ~ 's232_semiconductor',
     !is.na(c232) & grepl('^9903\\.74', c232) ~ 's232_mhd',
     !is.na(c232) & grepl('^9903\\.76', c232) ~ 's232_wood',
+    !is.na(c232) & grepl('^9903\\.45', c232) ~ 's232_polysilicon',
     deriv == 'steel' ~ 's232_steel_derivative',
     deriv == 'aluminum' ~ 's232_aluminum_derivative',
     TRUE ~ 'other_ch99'
   )
 
   s301_status <- ifelse(r301 > EPS, 'active', 'not_applicable')
-  s301_reason <- ifelse(r301 > EPS, 's301_active', NA_character_)
+  s301_reason <- dplyr::case_when(
+    r301 <= EPS ~ NA_character_,
+    c301 %in% '9903.89.01' ~ 's301_nicaragua',
+    TRUE ~ 's301_active')
 
   fent_status <- ifelse(rfent > EPS, 'active', 'not_applicable')
   fent_reason <- dplyr::case_when(
@@ -3085,11 +3119,16 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
 
   conditional301 <- if ('s301_scope_requires_inputs' %in% names(rates))
     dplyr::coalesce(rates$s301_scope_requires_inputs,FALSE) else rep(FALSE,n)
+  # A rate announced to increase without its amount states no statutory rate and
+  # says why (note 31(f)(ii), 9903.91.05 from 2027-06-23).
+  unstated301 <- !conditional301 & c301 %in% '9903.91.05' &
+    is.na(suppressWarnings(as.numeric(gv('statutory_rate_301', NA_real_))))
   r301_rule <- rule_frag(
     c301, 'section_301', ifelse(conditional301,'s301_scope_pending',dplyr::coalesce(s301_reason, 's301_active')),
     ifelse(conditional301,'potentially_applicable_requires_more_facts','applied'),
     statutory = ifelse(conditional301,NA_real_,stat301),
     req_inputs = ifelse(conditional301,'"section301_product_description_match"',''),
+    scope_cite = ifelse(unstated301, 's301_9903_91_05_increase', NA_character_),
     rate_type = 'surcharge', stacking_class = 'additive',
     keep = r301 > EPS
   )
@@ -3347,7 +3386,27 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     }
   }
 
-  rules_all <- paste0(r232_rule, r301_rule, r301fl_rule, r301_maritime_rule, excl_frag, rrec_rule, rceo_rule,
+  # §232 duties charged per kilogram or per watt (polysilicon, U.S. note 42): no
+  # row can hold the quantity, so the heading's own text is stated as a rule that
+  # needs it, and the line's total is unknown (additional_duty_unpriced()).
+  quantity_frag <- rep('', n)
+  if (!is.null(s232_quantity_duties) && nrow(s232_quantity_duties) > 0) {
+    q <- s232_quantity_duties %>%
+      dplyr::mutate(frag = paste0(
+        ',{"ch99_code":"', ch99_code, '","authority":"section_232"',
+        ',"program":"s232_polysilicon_per_unit"',
+        ',"status":"potentially_applicable_requires_more_facts"',
+        ',"rate_type":"surcharge","stacking_class":"additive"',
+        ',"rate_text":"', jesc(rate_text), '"',
+        ',"scope_citation":"s232_polysilicon_scope"',
+        ',"missing_facts":["', quantity_fact, '","polysilicon_first_sale_price_condition"]}')) %>%
+      dplyr::group_by(hts10) %>%
+      dplyr::summarise(frag = paste0(frag, collapse = ''), .groups = 'drop')
+    at <- match(hts10, q$hts10)
+    quantity_frag <- ifelse(is.na(at), '', q$frag[at])
+  }
+
+  rules_all <- paste0(r232_rule, quantity_frag, r301_rule, r301fl_rule, r301_maritime_rule, excl_frag, rrec_rule, rceo_rule,
                       rrec_exempt_rule, rfent_rule, rs122_rule, r201_rule,
                       quartz_frag, intransit_frag, other_frag)
   rules_all <- sub('^,', '', rules_all)
@@ -3360,6 +3419,10 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
 # =============================================================================
 # Stacking Rules
 # =============================================================================
+
+#' Section 301 actions on one origin that share the rate_301 column with China,
+#' by Chapter 99 heading (census country codes).
+S301_ORIGIN_ACTION_COUNTRIES <- list('9903.89.01' = '2190')   # Nicaragua, U.S. note 29
 
 #' Apply tariff stacking rules (vectorized)
 #'
@@ -3817,6 +3880,9 @@ apply_stacking_rules <- function(df, cty_china = '5700', stacking_method = 'mutu
   }
 
   fentanyl_full_value <- df$country %in% unlist(load_stacking_rules()$authority_countries$ieepa_fentanyl)
+  # rate_301 is the China column; an origin with its own Section 301 heading
+  # (Nicaragua, note 29) carries it there too, cumulative with everything.
+  origin_301 <- if_else(df$country %in% unlist(S301_ORIGIN_ACTION_COUNTRIES), df$rate_301, 0)
   df <- df %>%
     mutate(
       total_additional = case_when(
@@ -3837,10 +3903,10 @@ apply_stacking_rules <- function(df, cty_china = '5700', stacking_method = 'mutu
         rate_232 > 0 ~
           rate_232 + rate_ieepa_recip * nonmetal_share +
           rate_ieepa_fent * if_else(fentanyl_full_value, 1, nonmetal_share) +
-          rate_s122 * nonmetal_share + rate_section_201 + rate_s301fl + rate_s301br + rate_s301_maritime + rate_s338 + rate_other + rate_adcvd,
+          origin_301 + rate_s122 * nonmetal_share + rate_section_201 + rate_s301fl + rate_s301br + rate_s301_maritime + rate_s338 + rate_other + rate_adcvd,
 
         # Others without 232: reciprocal + fentanyl + s122 + s201 + other
-        TRUE ~ rate_ieepa_recip + rate_ieepa_fent + rate_s122 + rate_section_201 +
+        TRUE ~ rate_ieepa_recip + rate_ieepa_fent + origin_301 + rate_s122 + rate_section_201 +
           rate_s301fl + rate_s301br + rate_s301_maritime + rate_s338 + rate_other + rate_adcvd
       ),
       total_rate = base_rate + total_additional
@@ -4141,7 +4207,7 @@ compute_net_authority_contributions <- function(df, cty_china = '5700',
       # (note 52) — so they are added unconditionally and must not inherit that
       # gate. All three roll up into one Section 301 line; the separate rate
       # columns keep the programs distinguishable downstream.
-      net_301 = if_else(country == cty_china, rate_301, 0) + rate_s301fl + rate_s301br + rate_s301_maritime,
+      net_301 = if_else(country == cty_china | country %in% unlist(S301_ORIGIN_ACTION_COUNTRIES), rate_301, 0) + rate_s301fl + rate_s301br + rate_s301_maritime,
       net_s122 = if_else(rate_232 > 0, rate_s122 * nonmetal_share, rate_s122),
       net_section_201 = rate_section_201,
       # §338 is a distinct statute (Tariff Act of 1930), so it gets its own line
@@ -4287,8 +4353,11 @@ classify_authority <- function(ch99_code) {
     return('ieepa_reciprocal')
   }
 
-  # Section 201 (safeguards): 9903.40-45
+  # Section 201 (safeguards): 9903.40-45, except the polysilicon action, which
+  # Proclamation 11052 placed at 9903.45.40-.53 (U.S. note 42, Section 232).
   if (middle >= 40 && middle <= 45) {
+    leaf <- suppressWarnings(as.integer(parts[3]))
+    if (middle == 45 && !is.na(leaf) && leaf >= 40 && leaf <= 53) return('section_232')
     return('section_201')
   }
 
@@ -4618,9 +4687,10 @@ build_s301_exclusion_candidates <- function(ch99_data, effective_date,
 #' @return list(candidates = tibble(hts10, ch99_code, tier, statutory_rate),
 #'   exempt_codes = character). Empty candidates when the headings are not in
 #'   this revision. Missing/contradictory scope, rate or temporal evidence fails.
-#'   The verified rule window currently covers the first safeguard year only.
+#'   resources/s201_quartz_rule_windows.csv holds each verified safeguard year.
+#' @param valid_until Last day of the state being built (NULL: one day).
 build_s201_quartz_candidates <- function(ch99_data, effective_date = NULL,
-                                          resource_dir = here('resources')) {
+                                          resource_dir = here('resources'), valid_until = NULL) {
   empty <- list(candidates = tibble::tibble(), exempt_codes = character(0))
   if (is.null(ch99_data) || nrow(ch99_data) == 0) return(empty)
   required <- file.path(resource_dir, c('s201_quartz_products.csv',
@@ -4644,10 +4714,18 @@ build_s201_quartz_candidates <- function(ch99_data, effective_date = NULL,
   if (!is.null(effective_date)) {
     at <- as.Date(effective_date)
     windows <- windows[as.Date(substr(windows$operative_until, 1, 10)) > at, , drop = FALSE]
+    # A state that runs into the next safeguard year (note 41(e) steps down each
+    # August 15) lists that year's tiers too, each with its own operative dates.
+    later <- windows[as.Date(substr(windows$operative_from, 1, 10)) > at &
+                       as.Date(substr(windows$operative_from, 1, 10)) <= as.Date(valid_until %||% at), , drop = FALSE]
     if (nrow(windows)) {
       next_start <- min(windows$operative_from)
       windows <- windows[windows$operative_from == next_start, , drop = FALSE]
+      later <- later[later$operative_from != next_start, , drop = FALSE]
     }
+  } else {
+    windows <- windows[windows$operative_from == min(windows$operative_from), , drop = FALSE]
+    later <- windows[0, , drop = FALSE]
   }
   if (!nrow(windows) || !setequal(windows$ch99_code, codes) || anyDuplicated(windows$ch99_code) ||
       anyNA(windows) || any(windows$operative_from >= windows$operative_until) ||
@@ -4657,6 +4735,8 @@ build_s201_quartz_candidates <- function(ch99_data, effective_date = NULL,
   if (any(abs(tiers$rate - tiers$expected_rate) > 1e-9))
     stop('Quartz heading rate conflicts with the verified operative annex')
   tiers <- tiers %>% dplyr::rename(statutory_rate = rate) %>% dplyr::select(-expected_rate)
+  # The heading prints the first year's rate; a later year's is note 41(e)'s own.
+  tiers <- dplyr::bind_rows(tiers, dplyr::rename(later, statutory_rate = expected_rate))
   candidates <- tidyr::crossing(hts10 = unique(prods$hts10), tiers)
   message('  Section 201 quartz: ', nrow(candidates), ' temporally bounded scope/quota candidates; aggregate rates unchanged')
   list(candidates = candidates, exempt_codes = unique(exempt$census_code))
@@ -5444,6 +5524,9 @@ s232_scope_mask <- function(rates) {
   if ('rate_232' %in% names(rates)) {
     mask <- mask | coalesce(rates$rate_232 > 0, FALSE)
   }
+  # A country floor (15% including column 1) adds nothing where column 1 already
+  # reaches it; the article is still one a §232 heading covers.
+  if ('floor_rate_232' %in% names(rates)) mask <- mask | !is.na(rates$floor_rate_232)
   if ('s232_annex' %in% names(rates)) {
     mask <- mask | coalesce(rates$s232_annex %in%
                               c('annex_1a', 'annex_1b', 'annex_1c', 'annex_3'), FALSE)
@@ -5634,8 +5717,13 @@ compute_s301br_rates <- function(rates, br_cfg, effective_date, hts_rate = NULL,
 
   # Note 50(a)(ii)/(iii)/(vi), FR 2026-14542: unconditional product and
   # Section 232 exclusions precede modeling and do not require a claim.
+  # Heading 9903.05.07 names the §232 articles it excludes and polysilicon
+  # (9903.45.40-.53) is not among them.
+  s232_excluded <- s232_scope_mask(rates)
+  if ('ch99_src_232' %in% names(rates))
+    s232_excluded <- s232_excluded & !grepl('^9903\\.45\\.', coalesce(rates$ch99_src_232, ''))
   exempt_share <- pmax(if_else(hts8 %in% flat, 1, 0),
-                      if_else(s232_scope_mask(rates), 1, 0))
+                      if_else(s232_excluded, 1, 0))
   if (!statutory) {
     # `statutory = TRUE` yields the pre-exemption 25% the notice imposes, before
     # the note-50(a)(ii)-(vi) exclusions reduce it.
@@ -5643,7 +5731,7 @@ compute_s301br_rates <- function(rates, br_cfg, effective_date, hts_rate = NULL,
     exempt_share <- pmax(exempt_share, if_else(hts8 %in% pharm, pharm_share, 0))
     exempt_share <- pmax(exempt_share, if_else(hts8 %in% flat,  1,           0))
     # note 50(a)(vi): full exclusion for articles subject to §232.
-    exempt_share <- pmax(exempt_share, if_else(s232_scope_mask(rates), 1, 0))
+    exempt_share <- pmax(exempt_share, if_else(s232_excluded, 1, 0))
   }
 
   out <- rate * (1 - pmin(1, exempt_share))
@@ -6848,6 +6936,40 @@ retain_published_rate_232 <- function(rates, rows) {
   rows <- rows & is.na(rates$published_rate_232)
   rates$published_rate_232[rows] <- rates$statutory_rate_232[rows]
   rates
+}
+
+# Polysilicon and its derivatives (Proclamation 11052, U.S. note 42): the ad
+# valorem rate is stated on the row; the per-kilogram or per-watt duty, and
+# whether the article is polysilicon at all (9903.45.52/.53), are entry facts.
+# The heading stays 'applied' with those facts to confirm and the total unknown.
+mark_s232_polysilicon_scope <- function(rates, products, cfg) {
+  if (!length(products)) return(rates)
+  if (!length(cfg$required_shipment_facts) || is.null(cfg$scope_source)) stop('Missing polysilicon scope evidence')
+  rows <- rates$hts10 %in% products
+  for (column in c('shipment_232_scope_status','shipment_232_required_facts_json','shipment_232_scope_source',
+                   's232_scope_default','s232_scope_citation'))
+    if (!column %in% names(rates)) rates[[column]] <- NA_character_
+  rates$shipment_232_scope_status[rows] <- 'needs_inputs'
+  rates$shipment_232_required_facts_json[rows] <- as.character(jsonlite::toJSON(unname(unlist(cfg$required_shipment_facts))))
+  rates$shipment_232_scope_source[rows] <- cfg$scope_source
+  rates$s232_scope_default[rows] <- cfg$scope_default
+  rates$s232_scope_citation[rows] <- cfg$scope_citation
+  rates
+}
+
+# The per-unit headings of note 42 that reach each product, with the heading's
+# own printed rate ("... + $0.38/watt").
+s232_polysilicon_quantity_duties <- function(products, cfg, ch99_data) {
+  out <- purrr::map_dfr(cfg$quantity_duties, function(duty) {
+    hits <- products[Reduce(`|`, lapply(duty$prefixes, function(p) startsWith(products, p)), FALSE)]
+    tidyr::expand_grid(hts10 = hits, ch99_code = unlist(duty$ch99_codes)) %>%
+      mutate(quantity_fact = duty$quantity_fact)
+  })
+  if (!nrow(out)) return(out)
+  out$rate_text <- ch99_data$general_raw[match(out$ch99_code, ch99_data$ch99_code)]
+  if (anyNA(out$rate_text) || !all(grepl('\\$[0-9.]+/(kg|watt)$', out$rate_text)))
+    stop('Polysilicon per-unit heading missing or not a per-unit rate')
+  out
 }
 
 # How a listed automobile-parts provision is shown before its use is known.

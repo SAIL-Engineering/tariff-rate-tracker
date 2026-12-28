@@ -16,7 +16,12 @@ legal_event_days <- function(value) {
       if(legal_window) {
         if(length(child)==1L && !is.list(child) && !is.na(child)) {
           day <- substr(as.character(child),1,10)
-          if(grepl('^[0-9]{4}-[0-9]{2}-[0-9]{2}$',day)) dates <<- c(dates,day)
+          if(grepl('^[0-9]{4}-[0-9]{2}-[0-9]{2}$',day)) {
+            # A window printed as closing at 11:59 p.m. still covers that day, so
+            # the daily state changes on the next one (as an expiry_date does).
+            if(grepl('until$',name) && grepl('T23:59',as.character(child))) day <- as.character(as.Date(day)+1)
+            dates <<- c(dates,day)
+          }
         }
       } else if(name %in% c('expiry_date','policy_expiry_date')) {
         if(length(child)==1L && !is.list(child) && !is.na(child))
@@ -54,6 +59,12 @@ revision_legal_segments <- function(revision,revision_dates,policy_params,source
   end <- if(i<nrow(ordered)) as.Date(ordered$effective_date[i+1])-1 else as.Date(policy_params$SERIES_HORIZON_END %||% Sys.Date())
   if(is.na(end)||end<start) stop('Invalid revision horizon')
   events <- legal_event_days(list(policy=policy_params,sources=source_events))
+  # Every January 1 starts a state of its own, law change or not: SAIL reads a
+  # row as good only through December 31 of its effective_date's year
+  # (findRateForDate), so a state running across the new year answers nothing
+  # after it.
+  years <- as.integer(format(start,'%Y')):as.integer(format(end,'%Y'))
+  events <- c(events,as.Date(paste0(years,'-01-01')))
   starts <- sort(unique(c(start,events[events>start & events<=end])))
   data.frame(revision=revision,valid_from=starts,valid_until=c(starts[-1]-1,end))
 }
@@ -442,8 +453,10 @@ calculate_revision_legal_states <- function(products,ch99_data,hts_raw,usmca,cou
   # writing the snapshot stays with the caller.
   first <- revision_dates$effective_date[match(revision_id,revision_dates$revision)]
   fentanyl <- extract_ieepa_fentanyl_rates(hts_raw,country_lookup,first,revision_id)
+  if(!exists('load_staged_note_rates',mode='function')) source(here::here('src/parse_note_rules.R'))
   source_events <- list(country_amendments=load_ieepa_country_amendments(),
-    emergency=attr(fentanyl,'emergency_source'),stacking=load_stacking_rules())
+    emergency=attr(fentanyl,'emergency_source'),stacking=load_stacking_rules(),
+    staged_note_rates=staged_rate_events(load_staged_note_rates(revision_id),ch99_data))
   if(!is.null(policy_params$SECTION_338)) {
     if(!exists('load_s338_source',mode='function')) source(here::here('src/section338_revision.R'))
     source_events$section338 <- load_s338_source()

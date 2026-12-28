@@ -944,10 +944,11 @@ extract_section232_rates <- function(ch99_data,effective_date=NULL) {
     }
 
     # Country-specific deal entries: 9903.76.20-23
+    # One row per census origin: the EU heading (9903.76.22) names 27 of them.
     wood_country <- s232_wood %>%
       filter(country_type == 'specific', !is.na(rate)) %>%
+      tidyr::unnest_longer(countries, values_to = 'iso_country') %>%
       mutate(
-        iso_country = map_chr(countries, ~.x[1]),
         rate_type = case_when(
           !grepl('\\+', general_raw) & grepl('^[0-9]+\\.?[0-9]*%$', trimws(general_raw)) ~ 'floor',
           TRUE ~ 'surcharge'
@@ -958,10 +959,17 @@ extract_section232_rates <- function(ch99_data,effective_date=NULL) {
       wood_deal_rates <- wood_country %>%
         select(iso_country, rate, rate_type, ch99_code) %>%
         rename(country = iso_country)
-      message('  Wood deal rates: ', nrow(wood_deal_rates), ' country-specific entries (',
-              paste(unique(wood_deal_rates$country), collapse = ', '), ')')
+      message('  Wood deal rates: ', dplyr::n_distinct(wood_deal_rates$ch99_code),
+              ' heading(s), ', nrow(wood_deal_rates), ' origins')
     }
   }
+
+  # --- Polysilicon agreement headings (9903.45.41, .42; U.S. note 42) ---
+  polysilicon_deal_rates <- ch99_data %>%
+    filter(ch99_code %in% c('9903.45.41', '9903.45.42'), country_type == 'specific', !is.na(rate)) %>%
+    tidyr::unnest_longer(countries, values_to = 'country') %>%
+    transmute(country = as.character(country), rate, ch99_code,
+              rate_type = if_else(grepl('\\+', general_raw), 'surcharge', 'floor'))
 
   # --- MHD vehicles (9903.74) ---
   s232_mhd <- ch99_data %>%
@@ -1035,6 +1043,7 @@ extract_section232_rates <- function(ch99_data,effective_date=NULL) {
     auto_has_deals = auto_has_deals,
     auto_deal_rates = auto_deal_rates,
     wood_deal_rates = wood_deal_rates,
+    polysilicon_deal_rates = polysilicon_deal_rates,
     steel_country_overrides = steel_country_overrides,
     aluminum_country_overrides = aluminum_country_overrides,
     # Forward Chapter 99 provenance: which heading supplied each rate above.

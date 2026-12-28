@@ -94,6 +94,15 @@ s301_revision_matches <- function(extraction, products, entry_at, country='5700'
   out
 }
 
+# Headings whose own note says the rate changes on a day without saying to what.
+s301_unstated_rate_codes <- function(extraction, entry_day) {
+  codes <- vapply(extraction$actions,function(action) {
+    from <- action$rate_unstated_from
+    if(!is.null(from) && as.Date(entry_day) >= as.Date(substr(from,1,10))) action$reporting_code else NA_character_
+  },character(1))
+  codes[!is.na(codes)]
+}
+
 s301_revision_lookup <- function(matches) {
   if(length(unique(matches$program))>1) stop('Distinct Section 301 investigations require separate projections')
   if(!nrow(matches)) return(data.frame(hts10=character(),blanket_301=numeric(),src_301=character(),
