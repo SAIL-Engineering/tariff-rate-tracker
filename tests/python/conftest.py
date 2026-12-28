@@ -14,6 +14,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 AUTOMATION = Path(__file__).parents[2] / "scripts" / "hts_automation"
 
 
+@pytest.fixture(autouse=True)
+def reads_kept_apart(tmp_path, monkeypatch):
+    """A gate records the day it read its source. Under test that never lands in config/upstream_last_read.json, the
+    record the nightly's alarm quotes."""
+    import upstream_reads
+    monkeypatch.setattr(upstream_reads, "BASELINE", tmp_path / "upstream_last_read.json")
+    monkeypatch.setattr(upstream_reads, "NIGHTLY_DIR", tmp_path / ".upstream-reads")
+
+
 @pytest.fixture
 def fixtures() -> Path:
     return FIXTURES

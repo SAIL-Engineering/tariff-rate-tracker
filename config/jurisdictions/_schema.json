@@ -23,6 +23,9 @@
         "manual_prefix": {"type": "string"}
       }
     },
+    "_comment_alarm_days": "Days the nightly leg stays green while the published revision goes on serving: unread_alarm_days while the source cannot be read (default 0, red at once), hold_alarm_days while a newer release is unusable (default 7).",
+    "unread_alarm_days": {"type": "integer", "minimum": 0},
+    "hold_alarm_days": {"type": "integer", "minimum": 0},
     "source_format": {"enum": ["usitc", "cbsa", "taric", "dga", "ch", "uk",
                                "kr", "tw", "sg", "my", "vn"]},
     "chapters_file": {"type": "string"},

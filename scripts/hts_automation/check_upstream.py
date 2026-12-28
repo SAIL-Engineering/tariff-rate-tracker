@@ -41,11 +41,15 @@ class UpstreamCheck:
       available    a concrete newer-or-equal revision was discovered
       in_progress  a newer release exists upstream but is incomplete
                    (EU: month folder still being uploaded) — skip cleanly
+      unread       the source did not answer, refused, or answered something
+                   unreadable: nothing is known, so never "up to date".
+                   refresh.py turns the leg red, at once or after the spec's
+                   unread_alarm_days
       unknown      the adapter cannot check (manual sources)
     The available/up_to_date/ahead distinction is made by the CALLER after
     comparing against Supabase; the adapter only reports what it sees.
     """
-    status: str                      # available | in_progress | unknown
+    status: str                      # available | in_progress | unread | unknown
     rev_id: str | None = None        # e.g. 2026_rev_2
     year: int | None = None
     rev_num: int | str | None = None
@@ -111,6 +115,9 @@ def main() -> int:
     print(f"{spec['code']}: upstream status={check.status} "
           f"rev={check.rev_id} effective={check.effective_date or '-'} "
           f"{('— ' + check.detail) if check.detail else ''}")
+    if check.status == "unread":
+        print(f"{spec['code']}: the source was not read, so whether a newer revision exists is unknown")
+        return 1
     try:
         reg = supabase_latest(spec["code"])
     except Exception as exc:                        # noqa: BLE001

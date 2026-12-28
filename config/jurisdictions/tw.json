@@ -16,6 +16,8 @@
     "manual_prefix": "tw_tariff",
     "python_requires": ["xlrd"]
   },
+  "unread_alarm_days": 5,
+  "_comment_unread_alarm_days": "The portal at times refuses GitHub's network; a read from another computer counts (upstream_reads.py). Quiet for five days, then red.",
   "source_format": "tw",
   "chapters_file": "scripts/hts_automation/chapters_tw.json",
   "max_depth": 11,

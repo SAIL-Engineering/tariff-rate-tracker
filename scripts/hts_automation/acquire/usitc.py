@@ -39,20 +39,22 @@ def resolve(spec: dict, args) -> AcquireResult:
 
 
 def _scrape(args) -> None:
+    """Refresh config/revision_dates.csv from USITC's release list. Raises SourceUnread when it was not read: the
+    registry must never answer for USITC (from 2026-12-14 it did, every night, while USITC refused the runner)."""
     if not getattr(args, "skip_scrape", False):
         print("[acquire:usitc] scraping USITC release list")
-        releases = _native.fetch_usitc_releases()
-        if releases is not None:
-            _native.update_revision_dates(_native.CSV_PATH, releases)
-        else:
-            print("[acquire:usitc] API unavailable — no changes made")
+        _native.update_revision_dates(_native.CSV_PATH, _native.fetch_usitc_releases())
         print("--- Auto-clearing needs_review on safe rows ---")
         _native.auto_clear_needs_review(_native.CSV_PATH)
         args.skip_scrape = True          # never scrape twice in one process
 
 
 def fetch(spec: dict, args) -> AcquireResult:
-    _scrape(args)
+    try:
+        _scrape(args)
+    except _native.SourceUnread as exc:
+        raise SystemExit(f"ERROR: {exc}\n       To roll out an edition placed by hand, name it: --skip-scrape "
+                         f"--revision <year>_basic (docs/hts-revision-rollout.md, \"When USITC refuses\").")
     res = resolve(spec, args)
     print(f"[acquire:usitc] downloading archives for {res.year}")
     _native.download_missing(("json", "csv"), year=res.year)
@@ -67,7 +69,10 @@ def check_latest(spec: dict, args):
     resolve the newest eligible revision from it."""
     from check_upstream import UpstreamCheck
 
-    _scrape(args)
+    try:
+        _scrape(args)
+    except _native.SourceUnread as exc:
+        return UpstreamCheck(status="unread", detail=str(exc))
     res = resolve(spec, args)
     return UpstreamCheck(
         status="available",

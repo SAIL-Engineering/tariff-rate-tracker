@@ -188,12 +188,12 @@ def test_gate_modes(tmp_path, monkeypatch):
     monkeypatch.setattr(tw, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(tw, "_session", lambda: None)
 
-    # Portal unreachable -> clean in_progress skip
+    # Portal unreachable -> unread
     def boom(session):
         raise tw.PortalBlocked("connect timeout")
     monkeypatch.setattr(tw, "fetch_page", boom)
     chk = tw.check_latest({"code": "TW"}, argparse.Namespace())
-    assert chk.status == "in_progress"
+    assert chk.status == "unread"
     assert "unreachable" in chk.detail
 
     # Unchanged -> current revision reported (gate resolves to skip)
@@ -248,12 +248,12 @@ def test_refusal_page_after_403_is_blocked_not_layout_change(tmp_path, monkeypat
     with pytest.raises(tw.PortalBlocked, match="browsers"):
         tw.fetch_page(_PageSession(forbidden, _PageResp(200, BROWSER_ONLY_STUB)))
 
-    # The nightly gate reports a clean skip instead of a red run.
+    # The nightly gate is told the portal was not read.
     monkeypatch.setattr(tw, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.setattr(tw, "_session",
                         lambda: _PageSession(forbidden, _PageResp(200, BROWSER_ONLY_STUB)))
     chk = tw.check_latest({"code": "TW"}, argparse.Namespace())
-    assert chk.status == "in_progress"
+    assert chk.status == "unread"
 
 
 def test_refusal_page_without_403_is_blocked(monkeypatch):

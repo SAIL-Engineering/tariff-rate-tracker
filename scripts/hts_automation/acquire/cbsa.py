@@ -215,6 +215,8 @@ def check_latest(spec: dict, args):
     """Cheap upstream check for the nightly gate: scrape the CBSA tariff menu
     page (one HTML GET, no .accdb download) and map the newest revision to our
     numbering. Mirrors fetch()'s year fallback for early January."""
+    import requests
+
     from check_upstream import UpstreamCheck
     from .vendor import cbsa_canadian_tariff as vendor
 
@@ -235,6 +237,10 @@ def check_latest(spec: dict, args):
             last_err = exc
             print(f"[check:cbsa] T{attempt_year} page not readable ({exc})",
                   file=sys.stderr)
+            # Last year's page answers for a year that has none yet (early January, 404), never for one that was
+            # refused or failed: its tariff is older than the published one, and the gate would end green.
+            if isinstance(exc, requests.RequestException) and getattr(exc.response, "status_code", None) != 404:
+                return UpstreamCheck(status="unread", detail=f"CBSA's T{attempt_year} tariff page: {exc}")
     else:
         raise SystemExit(f"ERROR: CBSA check failed for {year} and {year - 1}: "
                          f"{last_err}")

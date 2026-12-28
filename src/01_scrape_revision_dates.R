@@ -90,7 +90,9 @@ api_name_to_revision <- function(api_name) {
 #' @param api_url USITC release list API endpoint
 #' @param min_year Minimum year to include (default: 2025; lower to backfill
 #'   pre-2025 once historical HTS archives are available — see note above)
-#' @return Tibble with revision, effective_date; or NULL on failure
+#' @return Tibble with revision, effective_date; or NULL when the list was not
+#'   read (refused, unanswered, or naming no release). The caller must then fail:
+#'   the CSV only says what was newest when the list was last read.
 fetch_usitc_releases <- function(
   api_url = 'https://hts.usitc.gov/reststop/releaseList',
   min_year = 2025L
@@ -143,6 +145,10 @@ fetch_usitc_releases <- function(
     select(revision, effective_date, api_status, name) %>%
     arrange(effective_date)
 
+  if (nrow(releases) == 0) {
+    message('  API names no release from ', min_year, ' on.')
+    return(NULL)
+  }
   message('  Fetched ', nrow(releases), ' releases (', min_year, '+)')
   return(releases)
 }
@@ -430,6 +436,17 @@ accept_chapter99_hash <- function(
 }
 
 
+#' What to say when USITC's release list was not read, with the day it last was
+#' (config/upstream_last_read.json).
+unread_message <- function(path = here('config', 'upstream_last_read.json'),
+                           api_url = 'https://hts.usitc.gov/reststop/releaseList') {
+  last <- tryCatch(fromJSON(path)$US, error = function(e) NULL)
+  paste0('USITC\'s release list was not read (', api_url, '), so whether a newer revision exists is unknown. ',
+         if (is.null(last)) 'No read is on record.' else paste0('Last read ', last, '.'),
+         ' No changes were made to the revision dates.')
+}
+
+
 # =============================================================================
 # Main Execution
 # =============================================================================
@@ -450,7 +467,7 @@ if (sys.nframe() == 0) {
   if (!is.null(api_releases)) {
     update_revision_dates(csv_path, api_releases, dry_run = dry_run)
   } else {
-    message('API unavailable — no changes made.')
+    message('ERROR: ', unread_message())
   }
 
   if (auto_clear) {
@@ -509,4 +526,10 @@ if (sys.nframe() == 0) {
   message('With TPC date: ', sum(!is.na(dates$tpc_date)))
 
   if (dry_run) message('\n[DRY RUN mode — no files were modified]')
+
+  # The checks above are local and still ran; the run failed all the same.
+  if (is.null(api_releases)) {
+    message('\nERROR: ', unread_message())
+    quit(status = 1)
+  }
 }

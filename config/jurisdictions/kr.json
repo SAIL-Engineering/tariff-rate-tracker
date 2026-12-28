@@ -15,6 +15,8 @@
     "manual_dir": "data/kr_tariff_source",
     "manual_prefix": "kr_tariff"
   },
+  "unread_alarm_days": 5,
+  "_comment_unread_alarm_days": "data.go.kr has maintenance windows and at times refuses GitHub's network. Quiet for five days, then red.",
   "source_format": "kr",
   "chapters_file": "scripts/hts_automation/chapters_kr.json",
   "max_depth": 10,
