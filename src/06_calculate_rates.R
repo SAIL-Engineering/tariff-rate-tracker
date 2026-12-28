@@ -2046,6 +2046,20 @@ calculate_rates_for_revision <- function(
     }
   }
 
+  # Cabinet provisions the config says to ask about: the duty leaves the rate and
+  # becomes a rule that needs the fact, before the forced-labor and Brazil steps
+  # read this article as one Section 232 covers.
+  cabinet_ask <- unlist(s232_headings$kitchen_cabinets$needs_fact$prefixes)
+  cabinet_duties <- if (length(cabinet_ask) && length(wood_furn_products))
+    s232_cabinet_duties(rates, intersect(wood_furn_products, cabinet_ask)) else NULL
+  if (!is.null(cabinet_duties)) {
+    asked <- rates$hts10 %in% cabinet_duties$hts10
+    rates$rate_232[asked] <- 0
+    rates$rate_232_other[asked] <- 0
+    rates$ch99_src_232[asked] <- NA_character_
+    if ('floor_rate_232' %in% names(rates)) rates$floor_rate_232[asked] <- NA_real_
+  }
+
   if (n_deal_overrides > 0) {
     message('  232 deal rates (floor/surcharge): ', n_deal_overrides,
             ' product-country pairs overridden')
@@ -2963,23 +2977,21 @@ calculate_rates_for_revision <- function(
   }
   # Maritime is independent of the China technology-transfer investigation.
   # Note 31(l)(i) expressly preserves 9903.92.10; 31(l)(ii)/(iii) can reach
-  # other origins through Chinese components/ownership. The model assumes
-  # product qualification; shipment statutory amounts remain unresolved.
+  # other origins through Chinese components/ownership. Neither the tariff number
+  # nor the origin says whether a crane or a trailer part is one of them, so the
+  # duty is stated as a rule that needs the facts (s301_maritime_duties), is in no
+  # rate, and leaves the row without a total.
   rates$rate_s301_maritime <- 0
   rates$statutory_rate_s301_maritime <- 0
   rates$modeled_s301_maritime_scope_share <- NA_real_
   rates$ch99_code_s301_maritime <- NA_character_
-  if (!is.null(s301_source_matches)) {
-    maritime <- s301_source_matches %>% filter(program=='maritime')
-    for(code in unique(maritime$ch99_code)) {
-      scope <- maritime %>% filter(ch99_code==code)
-      applies <- rates$hts10 %in% scope$hts10 &
-        (scope$country_scope[1]=='all' | rates$country==scope$country_scope[1])
-      rates$rate_s301_maritime[applies] <- scope$rate[1]
-      rates$statutory_rate_s301_maritime[applies] <- NA_real_
-      rates$modeled_s301_maritime_scope_share[applies] <- 1
-      rates$ch99_code_s301_maritime[applies] <- code
-    }
+  maritime_duties <- if (!is.null(s301_source_matches))
+    s301_maritime_duties(s301_source_matches, ch99_data, countries) else NULL
+  if (!is.null(maritime_duties)) {
+    reached <- paste(rates$hts10, rates$country) %in% paste(maritime_duties$hts10, maritime_duties$country)
+    rates$statutory_rate_s301_maritime[reached] <- NA_real_
+    rates$modeled_s301_maritime_scope_share[reached] <- 0
+    message('  Section 301 maritime: ', sum(reached), ' product-country pairs may owe it; facts needed, no total stated')
   }
 
   # 6c. Apply MFN exemption shares (FTA/GSP preference adjustment)
@@ -3509,7 +3521,11 @@ calculate_rates_for_revision <- function(
       scope_matches = heading_candidate_lists$auto_parts$scope_matches)
   }
   if (length(polysilicon_products) > 0)
-    rates <- mark_s232_polysilicon_scope(rates, polysilicon_products, s232_headings$polysilicon)
+    rates <- mark_s232_unsettled_scope(rates, polysilicon_products, s232_headings$polysilicon)
+  if (!is.null(cabinet_duties)) {
+    rates <- mark_s232_unsettled_scope(rates, unique(cabinet_duties$hts10), s232_headings$kitchen_cabinets$needs_fact)
+    rates$statutory_rate_232[rates$hts10 %in% cabinet_duties$hts10] <- NA_real_
+  }
   if (!is.null(s232_note16_projection)) {
     rates <- mark_s232_note16_scope(rates,s232_note16_projection)
   }
@@ -3626,10 +3642,10 @@ calculate_rates_for_revision <- function(
 
   # An added duty this row cannot price leaves the total unknown, which every
   # consumer reads from calc_status (apply_percentage_total_rule, SAIL's
-  # baseDutyCompleteness): polysilicon's per-unit duty, and a Section 301 rate
+  # baseDutyCompleteness): one that turns on facts, and a Section 301 rate
   # announced without its amount.
   if ('calc_status' %in% names(rates)) {
-    unpriced <- rates$hts10 %in% polysilicon_products |
+    unpriced <- additional_duty_unsettled(rates) |
       (rates$country == CTY_CHINA & rates$ch99_src_301 %in% s301_unstated_codes)
     rates$calc_status[unpriced] <- 'needs_manual_review'
   }
@@ -3750,8 +3766,10 @@ calculate_rates_for_revision <- function(
     ch99_other = ch99_other,
     s301_exclusions = s301_exclusions,
     s201_quartz = if (exists('s201_quartz', inherits = FALSE)) s201_quartz else NULL,
-    s232_quantity_duties = if (length(polysilicon_products) > 0)
-      s232_polysilicon_quantity_duties(polysilicon_products, s232_headings$polysilicon, ch99_data) else NULL
+    unsettled_duties = bind_rows(
+      if (length(polysilicon_products) > 0)
+        s232_polysilicon_quantity_duties(polysilicon_products, s232_headings$polysilicon, ch99_data, countries),
+      cabinet_duties, maritime_duties)
   )
 
   # 9d. Assemble and evaluate shipment rules after completing the aggregate

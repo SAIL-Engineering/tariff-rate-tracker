@@ -2390,6 +2390,27 @@ RATE_SCHEMA <- c(
 #' statutory_total_rate follows the same rule where it is present.
 #'
 #' @return df with total_rate (and statutory_total_rate) set by the rule
+# §232 scopes whose duty turns on a fact no row holds: a weight or wattage, or
+# whether the article is what the heading names.
+UNSETTLED_S232_SCOPES <- c('s232_polysilicon_scope', 's232_kitchen_cabinet_scope')
+
+#' Rows owing, perhaps, a duty that neither the tariff number nor the origin
+#' decides. The duty is stated as a rule that names the facts; it is in no rate
+#' column that would add it to a total, and the row carries no total.
+#'
+#' Read from columns the snapshot keeps, because the Parquet combine applies the
+#' total rule to saved rows again.
+additional_duty_unsettled <- function(df) {
+  out <- rep(FALSE, nrow(df))
+  if ('s232_scope_citation' %in% names(df))
+    out <- out | df$s232_scope_citation %in% UNSETTLED_S232_SCOPES
+  # 0: the maritime heading reaches this number and none of it is assumed to
+  # qualify. NA: the heading does not reach it.
+  if ('modeled_s301_maritime_scope_share' %in% names(df))
+    out <- out | df$modeled_s301_maritime_scope_share %in% 0
+  out
+}
+
 apply_percentage_total_rule <- function(df) {
   if (!all(c('total_rate', 'total_additional', 'calc_status') %in% names(df)) || nrow(df) == 0) {
     return(df)
@@ -2408,10 +2429,9 @@ apply_percentage_total_rule <- function(df) {
     base <- df$base_rate[known]
     df$total_rate[known] <- ifelse(is.na(base), 0, base) + df$total_additional[known]
   }
-  # An added duty the row cannot price (a per-kilogram or per-watt §232 rate)
-  # leaves the total unknown whatever the base, a Column 2 base included.
-  if ('s232_scope_citation' %in% names(df))
-    unknown_pct <- unknown_pct | coalesce(df$s232_scope_citation == 's232_polysilicon_scope', FALSE)
+  # An added duty the row cannot settle leaves the total unknown whatever the
+  # base, a Column 2 base included.
+  unknown_pct <- unknown_pct | additional_duty_unsettled(df)
   df$total_rate[unknown_pct] <- NA_real_
   if ('statutory_total_rate' %in% names(df)) {
     df$statutory_total_rate[unknown_pct] <- NA_real_
@@ -2732,7 +2752,7 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
                                    ch99_other = NULL,
                                    s301_exclusions = NULL,
                                    s201_quartz = NULL,
-                                   s232_quantity_duties = NULL) {
+                                   unsettled_duties = NULL) {
   n <- nrow(rates)
   if (n == 0) {
     rates$duty_provenance_json <- character(0)
@@ -3145,15 +3165,6 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     floor = floorfl, stacking_class = 'additive',
     keep = !is.na(statfl) & statfl > EPS
   )
-  maritime301 <- num('rate_s301_maritime')
-  r301_maritime_rule <- rule_frag(
-    chr('ch99_code_s301_maritime'),'section_301','s301_maritime',
-    'potentially_applicable_requires_more_facts',statutory=NA_real_,
-    rate_type='surcharge',stacking_class='additive',
-    req_inputs='"section301_maritime_product_origin_components_ownership"',
-    keep=maritime301>EPS
-  )
-
   # Content-split programs apply only to the value §232 does not reach. Where
   # §232 reaches the full value (stacking nonmetal_share 0) nothing is left:
   # apply_stacking_rules() already leaves the reciprocal duty and §122, and
@@ -3387,27 +3398,18 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     }
   }
 
-  # §232 duties charged per kilogram or per watt (polysilicon, U.S. note 42): no
-  # row can hold the quantity, so the heading's own text is stated as a rule that
-  # needs it, and the line's total is unknown (additional_duty_unpriced()).
-  quantity_frag <- rep('', n)
-  if (!is.null(s232_quantity_duties) && nrow(s232_quantity_duties) > 0) {
-    q <- s232_quantity_duties %>%
-      dplyr::mutate(frag = paste0(
-        ',{"ch99_code":"', ch99_code, '","authority":"section_232"',
-        ',"program":"s232_polysilicon_per_unit"',
-        ',"status":"potentially_applicable_requires_more_facts"',
-        ',"rate_type":"surcharge","stacking_class":"additive"',
-        ',"rate_text":"', jesc(rate_text), '"',
-        ',"scope_citation":"s232_polysilicon_scope"',
-        ',"missing_facts":["', quantity_fact, '","polysilicon_first_sale_price_condition"]}')) %>%
-      dplyr::group_by(hts10) %>%
-      dplyr::summarise(frag = paste0(frag, collapse = ''), .groups = 'drop')
-    at <- match(hts10, q$hts10)
-    quantity_frag <- ifelse(is.na(at), '', q$frag[at])
+  # Duties the row cannot settle (additional_duty_unsettled()): each is stated in
+  # its heading's own terms with the facts that decide it, outside every rate.
+  unsettled_frag <- rep('', n)
+  if (!is.null(unsettled_duties) && nrow(unsettled_duties) > 0) {
+    u <- unsettled_duties %>%
+      dplyr::group_by(hts10, country) %>%
+      dplyr::summarise(frag = paste0(rule, collapse = ''), .groups = 'drop')
+    at <- match(paste(hts10, country), paste(u$hts10, u$country))
+    unsettled_frag <- ifelse(is.na(at), '', u$frag[at])
   }
 
-  rules_all <- paste0(r232_rule, quantity_frag, r301_rule, r301fl_rule, r301_maritime_rule, excl_frag, rrec_rule, rceo_rule,
+  rules_all <- paste0(r232_rule, unsettled_frag, r301_rule, r301fl_rule, excl_frag, rrec_rule, rceo_rule,
                       rrec_exempt_rule, rfent_rule, rs122_rule, r201_rule,
                       quartz_frag, intransit_frag, other_frag)
   rules_all <- sub('^,', '', rules_all)
@@ -6943,13 +6945,13 @@ retain_published_rate_232 <- function(rates, rows) {
   rates
 }
 
-# Polysilicon and its derivatives (Proclamation 11052, U.S. note 42): the ad
-# valorem rate is stated on the row; the per-kilogram or per-watt duty, and
-# whether the article is polysilicon at all (9903.45.52/.53), are entry facts.
-# The heading stays 'applied' with those facts to confirm and the total unknown.
-mark_s232_polysilicon_scope <- function(rates, products, cfg) {
+# A §232 program whose duty turns on facts: which ones, and where that is stated.
+# Polysilicon (Proclamation 11052, U.S. note 42) keeps its ad valorem heading
+# 'applied' beside the per-unit duty; both leave the total unknown.
+mark_s232_unsettled_scope <- function(rates, products, cfg) {
   if (!length(products)) return(rates)
-  if (!length(cfg$required_shipment_facts) || is.null(cfg$scope_source)) stop('Missing polysilicon scope evidence')
+  if (!length(cfg$required_shipment_facts) || is.null(cfg$scope_source) || !cfg$scope_citation %in% UNSETTLED_S232_SCOPES)
+    stop('Missing Section 232 scope evidence')
   rows <- rates$hts10 %in% products
   for (column in c('shipment_232_scope_status','shipment_232_required_facts_json','shipment_232_scope_source',
                    's232_scope_default','s232_scope_citation'))
@@ -6962,19 +6964,68 @@ mark_s232_polysilicon_scope <- function(rates, products, cfg) {
   rates
 }
 
-# The per-unit headings of note 42 that reach each product, with the heading's
-# own printed rate ("... + $0.38/watt").
-s232_polysilicon_quantity_duties <- function(products, cfg, ch99_data) {
+# One Chapter 99 rule whose duty the row cannot settle, as attach_duty_provenance()
+# appends it (leading comma included). `terms` is the rate as the heading states it.
+unsettled_rule <- function(ch99_code, authority, program, terms, facts, scope_citation) {
+  paste0(',{"ch99_code":"', ch99_code, '","authority":"', authority, '","program":"', program,
+         '","status":"potentially_applicable_requires_more_facts","stacking_class":"additive",', terms,
+         ',"scope_citation":"', scope_citation, '",', facts, '}')
+}
+
+# The heading's own printed rate, e.g. "... + $0.38/watt".
+heading_rate_text <- function(codes, ch99_data) {
+  text <- ch99_data$general_raw[match(codes, ch99_data$ch99_code)]
+  if (anyNA(text)) stop('Heading without a printed rate: ', paste(unique(codes[is.na(text)]), collapse = ', '))
+  paste0('"rate_type":"surcharge","rate_text":"', gsub('"', '\\\\"', text), '"')
+}
+
+# The per-kilogram and per-watt headings of note 42 that reach each product.
+s232_polysilicon_quantity_duties <- function(products, cfg, ch99_data, countries) {
   out <- purrr::map_dfr(cfg$quantity_duties, function(duty) {
     hits <- products[Reduce(`|`, lapply(duty$prefixes, function(p) startsWith(products, p)), FALSE)]
     tidyr::expand_grid(hts10 = hits, ch99_code = unlist(duty$ch99_codes)) %>%
       mutate(quantity_fact = duty$quantity_fact)
   })
-  if (!nrow(out)) return(out)
-  out$rate_text <- ch99_data$general_raw[match(out$ch99_code, ch99_data$ch99_code)]
-  if (anyNA(out$rate_text) || !all(grepl('\\$[0-9.]+/(kg|watt)$', out$rate_text)))
-    stop('Polysilicon per-unit heading missing or not a per-unit rate')
-  out
+  if (!nrow(out)) return(NULL)
+  terms <- heading_rate_text(out$ch99_code, ch99_data)
+  if (!all(grepl('\\$[0-9.]+/(kg|watt)"$', terms))) stop('Polysilicon per-unit heading is not a per-unit rate')
+  out %>%
+    mutate(rule = unsettled_rule(ch99_code, 'section_232', 's232_polysilicon_per_unit', terms,
+      paste0('"missing_facts":["', quantity_fact, '","polysilicon_first_sale_price_condition"]'), 's232_polysilicon_scope')) %>%
+    select(hts10, ch99_code, rule) %>%
+    tidyr::expand_grid(country = countries)
+}
+
+# Section 301 maritime duties (U.S. note 31(k)-(l)). 9903.91.12 reaches intermodal
+# chassis and their parts, 9903.91.14 ship-to-shore gantry cranes of China or with
+# Chinese components or ownership. Their tariff numbers also hold every other
+# trailer part and gantry crane, so none of them is settled by the row.
+s301_maritime_duties <- function(matches, ch99_data, countries) {
+  m <- matches %>% filter(program == 'maritime') %>% distinct(hts10, ch99_code, country_scope)
+  if (!nrow(m)) return(NULL)
+  m %>%
+    mutate(rule = unsettled_rule(ch99_code, 'section_301', 's301_maritime', heading_rate_text(ch99_code, ch99_data),
+      '"required_user_inputs":["section301_maritime_product_origin_components_ownership"]', 's301_maritime')) %>%
+    tidyr::expand_grid(country = countries) %>%
+    filter(country_scope == 'all' | country_scope == country) %>%
+    select(hts10, ch99_code, rule, country)
+}
+
+# Listed cabinet provisions that also hold other wooden furniture and parts
+# (note 37(g), heading 9903.76.04), where the config says to ask: the duty the
+# row would owe if the article is a kitchen cabinet, vanity or part of one.
+s232_cabinet_duties <- function(rates, products) {
+  rows <- rates %>% filter(hts10 %in% products, rate_232 > 0)
+  if (!nrow(rows)) return(NULL)
+  floor <- if ('floor_rate_232' %in% names(rows)) rows$floor_rate_232 else rep(NA_real_, nrow(rows))
+  if (anyNA(rows$ch99_src_232)) stop('Kitchen cabinet duty without its heading')
+  rows %>%
+    mutate(rule = unsettled_rule(ch99_src_232, 'section_232', 's232_wood',
+      paste0('"statutory_rate":', format(round(rate_232, 8), trim = TRUE, scientific = FALSE, drop0trailing = TRUE),
+             ',"rate_type":"', ifelse(is.na(floor), 'surcharge', 'floor_static'), '"',
+             ifelse(is.na(floor), '', paste0(',"floor_rate":', floor)), ',"duty_basis":"full_value"'),
+      '"required_user_inputs":["is_kitchen_cabinet_vanity_or_part"]', 's232_kitchen_cabinet_scope')) %>%
+    select(hts10, country, ch99_code = ch99_src_232, rule)
 }
 
 # How a listed automobile-parts provision is shown before its use is known.

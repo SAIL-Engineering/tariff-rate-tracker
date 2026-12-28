@@ -607,6 +607,15 @@ reasons:
     mechanism: scope
     narrative: "U.S. note 42(a)(i) charges both an ad valorem rate (9903.45.40-.42) and a specific rate (9903.45.43-.50): $100 per kilogram on polysilicon ingots, doped wafers and doped chemical compounds, $0.22 per watt on photovoltaic cells, $0.38 per watt on photovoltaic modules. Polysilicon not in ingot form owes $21 per kilogram and no ad valorem rate. The specific rate reports under .43-.46 when the first unaffiliated U.S. sale is at or above that amount, or under a fixed contract finalized before August 6, 2026 (note 42(a)(ii)), and otherwise under .47-.50. Articles not made from polysilicon report under 9903.45.52 and .53 and owe neither (note 42(e)); goods under an approved onshoring plan report under 9903.45.51. To decide, establish whether the article is or contains polysilicon, its form, the net weight or rated watts, and the first U.S. sale."
 
+  s232_kitchen_cabinet_scope:
+    authority_key: "232"
+    status: conditional
+    short_label: "Applies only to kitchen cabinets, vanities and their parts"
+    legal_authority: "Proclamation 10976 (90 FR 48127) as amended by Proclamation 11000 (91 FR 1039); HTSUS chapter 99 U.S. note 37(f)-(g), headings 9903.76.03, 9903.76.04 and 9903.76.20-.24"
+    statute: "19 U.S.C. 1862"
+    mechanism: scope
+    narrative: "Note 37(f) applies the duty to completed kitchen cabinets and vanities, and parts of them, classified in 9403.40.9060, 9403.60.8093 or 9403.91.0080. The last two numbers also hold other wooden furniture and parts, which report under heading 9903.76.04 and owe no Section 232 duty (note 37(g)). To decide, establish what the article is: a kitchen cabinet, a vanity, or a part made for one."
+
   s301_9903_91_05_increase:
     authority_key: "301"
     status: conditional

@@ -37,7 +37,7 @@ covered.
 | 2027-01-01 | Upholstered wooden furniture 25% to 30%; kitchen cabinets and vanities 25% to 50%; not for the agreement countries | Proclamation 11000 clause (1), 91 FR 1039. The HTS still prints 25% | yes |
 | 2027-01-01 | Nicaragua, all products: 0% to 10% (15% in 2028); CAFTA-DR originating goods excepted | U.S. note 29(b), 90 FR 60850 | yes |
 | 2027-01-10 | The 178 exclusions of 9903.88.69 and .70 have ended (last day January 9) | 91 FR 72610 | yes |
-| 2027-01-10 | Maritime duties of 9903.91.12 and .14 begin, + 100% | 91 FR 72608 | yes, in the form of November 9, 2025: potentially applicable, product and ownership facts needed |
+| 2027-01-10 | Maritime duties of 9903.91.12 and .14 begin, + 100% | 91 FR 72608 | yes, as a rule that needs facts: no rate, and no total from that day (below) |
 | 2027-02-09 | Section 232 drone components begin | Proclamation 11055 | no: the drone headings (9903.08.21-.26) are not in the table at all |
 | 2027-04-18 | The crane contract heading 9903.91.16 stops covering new entries | heading text | no: that heading is not modeled |
 | 2027-06-23 | 9903.91.05 (China, 50%) rises by an amount not yet announced | U.S. note 31(f)(ii) | yes: no statutory rate and no total from that day |
@@ -50,6 +50,26 @@ Not changes: AGOA and the Haiti preferences were extended to December 31, 2028 (
 Lapsing on December 31, 2026 and not modeled: the Israel (subchapter VIII), Colombia (XVIII) and Korea (XX) quota
 provisions of Chapter 99, and the additional Argentine beef quota (9903.54.01). Special-rate text that points to them is
 carried as Revision 24 prints it.
+
+## Duties a row cannot settle
+
+Where neither the tariff number nor the origin decides whether a duty is owed, or how much, the row states the duty as a
+rule that names the facts, adds nothing for it to any rate, and carries no total (`additional_duty_unsettled`).
+
+- **Ship-to-shore gantry cranes, 9903.91.14.** U.S. note 31(l) covers cranes configured as a high- or low-profile steel
+  superstructure and designed to unload intermodal containers, that are products of China, contain listed Chinese
+  components, or come from a Chinese-owned maker. The only tariff number is 8426.19.00.00, "Other", for every origin.
+- **Intermodal chassis, 9903.91.12.** Note 31(k) covers chassis, their subassemblies and parts, of China. The numbers are
+  8716.39.00.90, 8716.90.30 and 8716.90.50, which also hold other trailers and their parts (heading 9903.91.13). No
+  number is chassis alone.
+- **Polysilicon, 9903.45.40-.50.** The ad valorem heading stays applied; the per-unit duty is the open part.
+- **Kitchen cabinets, 9903.76.03,** only where `needs_fact` in `config/policy_params.yaml` lists the number.
+
+Before this change the tracker put the maritime 100% inside the total. Rows built earlier still do, for the one day the
+duty was in force (November 9, 2025).
+
+Every rule in the build was then searched for the same fault: a duty that starts or rises in these windows, turns on
+facts, and is inside a stated total. The two maritime headings were the only ones.
 
 ## Why 2027-12-31
 

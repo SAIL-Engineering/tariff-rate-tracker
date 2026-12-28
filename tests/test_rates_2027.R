@@ -154,7 +154,7 @@ row <- function(...) enforce_rate_schema(tibble(hts10 = '8541430010', country = 
                                                 rate_232 = 0.15, total_additional = 0.15, total_rate = 0.15, ...))
 run_test('polysilicon never shows a total that leaves the per-unit duty out', {
   cfg <- wood$polysilicon
-  x <- mark_s232_polysilicon_scope(tibble(hts10 = c('8541430010', '0101210010')), '8541430010', cfg)
+  x <- mark_s232_unsettled_scope(tibble(hts10 = c('8541430010', '0101210010')), '8541430010', cfg)
   stopifnot(identical(x$s232_scope_citation, c('s232_polysilicon_scope', NA)))
   stopifnot(is.na(row(calc_status = 'needs_manual_review', s232_scope_citation = cfg$scope_citation)$total_rate))
   # A Column 2 base is priced, the watts still are not.
@@ -164,12 +164,13 @@ run_test('polysilicon never shows a total that leaves the per-unit duty out', {
 })
 
 run_test('each product names its own per-unit headings, in the heading\'s words', {
-  q <- s232_polysilicon_quantity_duties(c('8541430010', '8541420080', '3818000091', '2804610000'), wood$polysilicon, ch99)
+  q <- s232_polysilicon_quantity_duties(c('8541430010', '8541420080', '3818000091', '2804610000'), wood$polysilicon, ch99, '5800')
   got <- function(h) sort(q$ch99_code[q$hts10 == h])
   stopifnot(identical(got('8541430010'), c('9903.45.46', '9903.45.50')), identical(got('8541420080'), c('9903.45.45', '9903.45.49')),
             identical(got('3818000091'), c('9903.45.44', '9903.45.48')), length(got('2804610000')) == 4)
-  stopifnot(all(grepl('\\$0\\.38/watt$', q$rate_text[q$hts10 == '8541430010'])))
-  stopifnot(inherits(try(s232_polysilicon_quantity_duties('8541430010', wood$polysilicon, ch99[1:3, ]), silent = TRUE), 'try-error'))
+  rules <- jsonlite::fromJSON(paste0('[', sub('^,', '', paste0(q$rule[q$hts10 == '8541430010'], collapse = '')), ']'))
+  stopifnot(all(grepl('\\$0\\.38/watt$', rules$rate_text)), all(rules$status == 'potentially_applicable_requires_more_facts'))
+  stopifnot(inherits(try(s232_polysilicon_quantity_duties('8541430010', wood$polysilicon, ch99[1:3, ], '5800'), silent = TRUE), 'try-error'))
 })
 
 run_test('its headings are Section 232, not the solar safeguard they sit beside', {
@@ -184,6 +185,50 @@ run_test('an increase announced without its amount states no rate from its day',
   stopifnot(length(s301_unstated_rate_codes(x, '2027-06-22')) == 0,
             identical(s301_unstated_rate_codes(x, '2027-06-23'), '9903.91.05'),
             '2027-06-23' %in% as.character(legal_event_days(x)))
+})
+
+maritime_ch99 <- tibble(ch99_code = c('9903.91.12', '9903.91.14'), rate = 1,
+  general_raw = c('The duty provided in subheadings 8716.39.00, 8716.90.30 or 8716.90.50 + 100%', 'The duty provided in the applicable subheading + 100%'))
+maritime_scope <- tibble(program = 'maritime', hts10 = c('8716390090', '8426190000'), ch99_code = c('9903.91.12', '9903.91.14'),
+                         country_scope = c('5700', 'all'))
+
+run_test('cranes and chassis: the duty is a rule that needs the facts, for the origins it can reach', {
+  m <- s301_maritime_duties(maritime_scope, maritime_ch99, c('5700', '5520'))
+  stopifnot(setequal(paste(m$hts10, m$country), c('8716390090 5700', '8426190000 5700', '8426190000 5520')))
+  rule <- jsonlite::fromJSON(paste0('[', sub('^,', '', m$rule[m$hts10 == '8426190000'][1]), ']'))
+  stopifnot(rule$ch99_code == '9903.91.14', rule$status == 'potentially_applicable_requires_more_facts',
+            grepl('\\+ 100%$', rule$rate_text), length(rule$required_user_inputs[[1]]) == 1, is.null(rule$statutory_rate))
+  stopifnot(is.null(s301_maritime_duties(maritime_scope[0, ], maritime_ch99, '5700')))
+})
+
+run_test('a crane carries no total and never the 100%, whatever its base', {
+  crane <- function(share, source = NA_character_) enforce_rate_schema(tibble(
+    hts10 = '8426190000', country = '5520', revision = 'r', base_rate = 0, rate_s301fl = 0.125, total_additional = 0.125,
+    total_rate = 0.125, calc_status = if (isTRUE(share == 0)) 'needs_manual_review' else 'ok', base_rate_source = source,
+    modeled_s301_maritime_scope_share = share))
+  stopifnot(is.na(crane(0)$total_rate), is.na(crane(0, 'column2:ad_valorem')$total_rate), crane(NA_real_)$total_rate == 0.125,
+            crane(0)$rate_s301_maritime == 0)
+  # The combine applies the rule to saved rows again.
+  stopifnot(is.na(enforce_rate_schema(crane(0))$total_rate))
+})
+
+run_test('the rule reaches the row it is written for, once', {
+  x <- enforce_rate_schema(tibble(hts10 = '8426190000', country = c('5700', '5520', '4280'), revision = 'r', base_rate = 0))
+  x <- attach_duty_provenance(x, unsettled_duties = s301_maritime_duties(maritime_scope, maritime_ch99, c('5700', '5520')))
+  stopifnot(identical(lengths(regmatches(x$ch99_rules_json, gregexpr('9903.91.14', x$ch99_rules_json))), c(1L, 1L, 0L)))
+})
+
+run_test('a cabinet number told to ask states the duty its origin would owe, outside the rate', {
+  rows <- tibble(hts10 = '9403608093', country = c('5520', '4280'), rate_232 = c(0.5, 0.15), floor_rate_232 = c(NA, 0.15),
+                 ch99_src_232 = c('9903.76.03', '9903.76.22'))
+  d <- s232_cabinet_duties(rows, '9403608093')
+  rules <- jsonlite::fromJSON(paste0('[', sub('^,', '', paste0(d$rule, collapse = '')), ']'))
+  stopifnot(identical(rules$ch99_code, c('9903.76.03', '9903.76.22')), identical(rules$statutory_rate, c(0.5, 0.15)),
+            identical(rules$rate_type, c('surcharge', 'floor_static')), all(rules$status == 'potentially_applicable_requires_more_facts'))
+  cfg <- wood$kitchen_cabinets$needs_fact
+  stopifnot(cfg$scope_citation %in% UNSETTLED_S232_SCOPES, setequal(unlist(cfg$prefixes), intersect(unlist(cfg$prefixes), unlist(wood$kitchen_cabinets$prefixes))))
+  stopifnot(additional_duty_unsettled(tibble(s232_scope_citation = c('s232_kitchen_cabinet_scope', NA, 's232_auto_parts_use_condition')))
+            == c(TRUE, FALSE, FALSE))
 })
 
 message('\n--- Quartz safeguard, second year ---')

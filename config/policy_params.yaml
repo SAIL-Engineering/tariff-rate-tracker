@@ -207,6 +207,17 @@ section_232_headings:
       - effective_date: '2027-01-01'
         rate: 0.50
         source: 'Proclamation 11000 of December 31, 2025, clause (1); 91 FR 1039; resources/legal_evidence/2026-00327'
+    # Note 37(f) lists 9403.60.8093 (other wooden furniture) and 9403.91.0080
+    # (other wooden parts), and note 37(g) / heading 9903.76.04 exempts what is in
+    # them but is not a kitchen cabinet, vanity or part of one. A number listed in
+    # `prefixes` states the duty as a rule that needs that fact and carries no
+    # total; an empty list applies the duty to the whole number.
+    needs_fact:
+      prefixes: []
+      required_shipment_facts: [is_kitchen_cabinet_vanity_or_part]
+      scope_source: 'HTSUS chapter 99 U.S. note 37(f)-(g); heading 9903.76.04'
+      scope_default: potential
+      scope_citation: 's232_kitchen_cabinet_scope'
     usmca_exempt: false
     ch99_code: '9903.76.03'          # note 37(f), kitchen cabinets and vanities
     ch99_code_by_country:

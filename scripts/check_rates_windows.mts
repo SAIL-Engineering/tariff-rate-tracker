@@ -69,7 +69,10 @@ const goods: Array<[string, string, string]> = [
   ['9401616011', '5700', 'upholstered wooden furniture, China (9903.88.69)'],
   ['6109100012', '2190', 'cotton T-shirts, Nicaragua'],
   ['8716390090', '5700', 'trailer chassis, China (9903.91.12)'],
+  ['8716905060', '5700', 'trailer parts, China (9903.91.12)'],
   ['8426190000', '5700', 'gantry cranes, China (9903.91.14)'],
+  ['8426190000', '5520', 'gantry cranes, Vietnam (9903.91.14)'],
+  ['9403608093', '5520', 'other wooden furniture, Vietnam (9903.76.03 or .04)'],
   ['8542310040', '5700', 'processors, China (9903.91.05)'],
   ['8541430010', '5800', 'solar modules, South Korea (polysilicon)'],
   ['8471300100', '5880', 'laptops, Japan (nothing dated)'],
@@ -95,9 +98,18 @@ check(near(r('6109100012', '2190', '2026-12-31').statutory_rate_301, 0) && near(
   && r('6109100012', '2190', '2027-01-01').ch99_code_301 === '9903.89.01', 'Nicaragua: 0% on Dec 31, 10% on Jan 1 (9903.89.01)');
 const excluded = (d: string) => String(r('9401616011', '5700', d).ch99_rules_json).includes('9903.88.69');
 check(excluded('2027-01-09') && !excluded('2027-01-10'), 'exclusion 9903.88.69: offered on Jan 9, gone on Jan 10');
-for (const [h, code] of [['8716390090', '9903.91.12'], ['8426190000', '9903.91.14']])
-  check(near(r(h, '5700', '2027-01-09').rate_s301_maritime, 0) && near(r(h, '5700', '2027-01-10').rate_s301_maritime, 1)
-    && r(h, '5700', '2027-01-10').ch99_code_s301_maritime === code, `maritime duty ${code}: none on Jan 9, +100% on Jan 10`);
+// Neither the number nor the origin says whether a crane is ship-to-shore or a part is for a chassis: the duty must
+// be a rule that needs facts, in no rate, on a row without a total.
+const rules = (row: Row): any[] => JSON.parse(String(row.ch99_rules_json ?? '[]'));
+const asks = (row: Row, code: string) => rules(row).filter((x) => x.ch99_code === code).map((x) => x.status).join() === 'potentially_applicable_requires_more_facts';
+for (const [h, c, code] of [['8716390090', '5700', '9903.91.12'], ['8716905060', '5700', '9903.91.12'], ['8426190000', '5700', '9903.91.14'], ['8426190000', '5520', '9903.91.14']]) {
+  const before = r(h, c, '2027-01-09'), after = r(h, c, '2027-01-10');
+  check(before.total_rate != null && !rules(before).some((x) => x.ch99_code === code) && near(after.rate_s301_maritime, 0) && after.total_rate == null && asks(after, code),
+    `maritime ${code} on ${h} from ${c}: a total to Jan 9; from Jan 10 it asks, states no total and adds nothing`);
+}
+const table = r('9403608093', '5520', '2027-01-01');
+const applied = near(table.rate_232, 0.5) && table.total_rate != null, asked = near(table.rate_232, 0) && table.total_rate == null && asks(table, '9903.76.03');
+check(applied !== asked, `other wooden furniture, Vietnam, Jan 1: ${asked ? 'asks if it is a cabinet, no total' : 'the cabinet duty applies to the whole number, 50%'}`);
 check(r('8542310040', '5700', '2027-06-22').total_rate != null && r('8542310040', '5700', '2027-06-23').total_rate == null, 'processors, China: a total to Jun 22, none stated from Jun 23 (increase not yet announced)');
 check(!r('8541430010', '5800', '2026-12-03').ch99_code_232 && r('8541430010', '5800', '2026-12-04').ch99_code_232 === '9903.45.41'
   && r('8541430010', '5800', '2027-01-01').total_rate == null, 'solar modules, South Korea: 9903.45.41 from Dec 4, no total without the watts');
