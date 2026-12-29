@@ -102,7 +102,13 @@ executable shipment rules do not cover polysilicon or anything after that date.
   looked them up by ISO code, and only the first EU member was read. Rows from the EU, Japan, Korea, Taiwan and the United
   Kingdom carried 25%. Fixed for the revisions built from here on; earlier revisions keep the old value until rebuilt.
 - The same lookup fails for automobiles and parts (9903.94.31-.69). **Not fixed here.**
+- Mobile industrial equipment (note 16(c)(xi), 92 numbers) carried + 25% from every origin. The 37 origins heading
+  9903.82.22 names owe 15% in total since June 8, 2026 (Proclamation 11032 clause 2(b)): the daily rates chose the metals
+  rate by list alone, and only the shipment rules read that heading. The rows now state it as a floor, like list (x).
+  Revisions 10 to 22 keep the old value until rebuilt.
+- Origins without normal trade relations owe + 25% on lists (ix) and (x) (9903.82.12; 9903.82.17 for Russia and list (x)).
+  The rows give them the 15% floor against Column 2, which is 0, 5 or 15%. **Not fixed here.**
 - `effective_date` could be left empty when a revision's first rows come from the empty schema.
 
-Tests: `tests/test_rates_2027.R`, `tests/python/test_section301_sources.py`, and `scripts/check_rates_windows.mts`, which
-asks SAIL's own picker for each date on built rows or on production.
+Tests: `tests/test_rates_2027.R`, `tests/test_s232_xi_partner_rates.R`, `tests/python/test_section301_sources.py`, and
+`scripts/check_rates_windows.mts`, which asks SAIL's own picker for each date on built rows or on production.

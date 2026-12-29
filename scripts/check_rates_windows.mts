@@ -12,6 +12,7 @@
 // replaces: every total that moves against it must be one this build means to move.
 // Exits 1 if any check fails.
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -80,6 +81,8 @@ const goods: Array<[string, string, string]> = [
   ['8541430010', '5800', 'solar modules, South Korea (polysilicon)'],
   ['2804610000', '5880', 'high-purity silicon, Japan (9903.45.41 or .43)'],
   ['8471300100', '5880', 'laptops, Japan (nothing dated)'],
+  ['8427104010', '5880', 'electric forklifts, Japan (9903.82.22)'],
+  ['8427104010', '5700', 'electric forklifts, China (9903.82.09)'],
 ];
 const pairs = goods.map(([h, c]) => `('${h}','${c}')`).join(',');
 const rows = await read(`SELECT hts10, country, effective_date::VARCHAR AS effective_date, valid_from::VARCHAR AS valid_from,
@@ -119,23 +122,34 @@ check(applied !== asked, `other wooden furniture, Vietnam, Jan 1: ${asked ? 'ask
 check(r('8542310040', '5700', '2027-06-22').total_rate != null && r('8542310040', '5700', '2027-06-23').total_rate == null, 'processors, China: a total to Jun 22, none stated from Jun 23 (increase not yet announced)');
 check(!r('8541430010', '5800', '2026-12-03').ch99_code_232 && r('8541430010', '5800', '2026-12-04').ch99_code_232 === '9903.45.41'
   && r('8541430010', '5800', '2027-01-01').total_rate == null, 'solar modules, South Korea: 9903.45.41 from Dec 4, no total without the watts');
+const metal = (c: string, d: string) => rules(r('8427104010', c, d)).filter((x) => x.authority === 'section_232');
+for (const d of ['2026-12-31', '2027-01-01']) {
+  const [japan] = metal('5880', d), [china] = metal('5700', d);
+  check(near(japan?.floor_rate, 0.15) && near(r('8427104010', '5880', d).total_rate, 0.15) && near(china?.statutory_rate, 0.25) && china?.floor_rate === undefined,
+    `electric forklifts, ${d}: 15% in total from Japan, + 25% from China`);
+}
 
 // 3. The whole table against the rows it replaces, through the first Revision 24 window.
 if (saved) {
+  // Note 16(c)(xi), as this build read it: the origins of 9903.82.22 go from + 25% to 15% in total.
+  const note16 = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../data/processed/s232_note16_sources/2026_rev_24.json'), 'utf8'));
+  const xi = note16.lists.find((l: any) => l.id === 'xi').includes.join('|');
   for (const [day, was] of [['2026-11-10', '2026-11-10'], ['2026-11-12', '2026-11-12'], ['2026-12-04', '2026-11-12']]) {
-    const [t] = await read(`WITH o AS (SELECT hts10, country, total_rate, ch99_code_232 FROM read_parquet('${saved}/revision=2026_rev_23/*.parquet') WHERE valid_from = '${was}'),
-        n AS (SELECT hts10, country, total_rate, ch99_code_232 FROM rates WHERE valid_from = '${day}' AND revision <> '2026_rev_22'),
+    const [t] = await read(`WITH o AS (SELECT hts10, country, total_rate, ch99_code_232, rate_232, floor_rate_232 FROM read_parquet('${saved}/revision=2026_rev_23/*.parquet') WHERE valid_from = '${was}'),
+        n AS (SELECT hts10, country, total_rate, ch99_code_232, floor_rate_232 FROM rates WHERE valid_from = '${day}' AND revision <> '2026_rev_22'),
         j AS (SELECT hts10, country, o.hts10 IS NULL AS added, n.hts10 IS NULL AS gone,
             (o.total_rate IS NULL) <> (n.total_rate IS NULL) OR coalesce(abs(o.total_rate - n.total_rate) > 1e-9, false) AS moved,
+            coalesce(regexp_matches(hts10, '^(${xi})') AND o.rate_232 = 0.25 AND o.floor_rate_232 IS NULL AND n.floor_rate_232 = 0.15, false) AS partner,
             (o.ch99_code_232 = n.ch99_code_232 AND n.ch99_code_232 BETWEEN '9903.76.20' AND '9903.76.24')
               OR (hts10 IN ('9403608093', '9403910080') AND n.total_rate IS NULL)
               OR ('${day}' >= '2026-12-04' AND regexp_matches(hts10, '^(28046100|3818000020|3818000040|3818000045|3818000050|3818000091|85414200|85414300)')) AS meant
           FROM o FULL JOIN n USING (hts10, country))
       SELECT count(*)::INTEGER AS n, (count(*) FILTER (added OR gone))::INTEGER AS unpaired, (count(*) FILTER (moved))::INTEGER AS moved,
-        (count(*) FILTER (moved AND NOT coalesce(meant, false)))::INTEGER AS surprises,
-        (list(hts10 || ' ' || country) FILTER (moved AND NOT coalesce(meant, false)))[1:5]::VARCHAR AS examples FROM j`);
+        (count(*) FILTER (moved AND partner))::INTEGER AS partners,
+        (count(*) FILTER (moved AND NOT partner AND NOT coalesce(meant, false)))::INTEGER AS surprises,
+        (list(hts10 || ' ' || country) FILTER (moved AND NOT partner AND NOT coalesce(meant, false)))[1:5]::VARCHAR AS examples FROM j`);
     check(t.n > 0 && t.unpaired === 0, `${day}: the same products and origins as the saved rows (${t.n}, ${t.unpaired} unpaired)`);
-    check(t.surprises === 0, `${day}: ${t.moved} totals move, ${t.surprises ? `${t.surprises} of them not meant to: ${t.examples}` : 'each one meant to (wood, polysilicon)'}`);
+    check(t.surprises === 0, `${day}: ${t.moved} totals move, ${t.surprises ? `${t.surprises} of them not meant to: ${t.examples}` : `each one meant to (${t.partners} by 9903.82.22; wood, polysilicon)`}`);
   }
 }
 

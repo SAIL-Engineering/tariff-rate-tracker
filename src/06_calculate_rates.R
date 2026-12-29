@@ -2188,6 +2188,8 @@ calculate_rates_for_revision <- function(
   s232_note16_source <- NULL
   s232_note16_matches <- NULL
   s232_note16_projection <- NULL
+  # The numbers and origins heading 9903.82.22 holds to a 15% total, and that total.
+  s232_xi_partner <- NULL
   annex_cfg <- if (!is.null(pp)) pp$S232_ANNEXES else NULL
   if (!is.null(annex_cfg) && as.Date(effective_date) >= annex_cfg$effective_date) {
     # Proc. 11021 clauses (2)-(5), implemented in note 16(c): use the
@@ -2252,6 +2254,31 @@ calculate_rates_for_revision <- function(
           s232_annex == 'annex_3' ~ pmax(0, annex_cfg$annexes$annex_3$floor_rate - base_rate),
           TRUE ~ rate_232
         ))
+
+      # Heading 9903.82.22: for the origins it names, list (xi) owes 15% in total,
+      # column 1 included. 9903.82.09 (+ 25%) excepts it and keeps every other
+      # origin. Proclamation 11032 clause (2) ends it with the Annex III rate.
+      if (is.null(annex_cfg$annexes$annex_3$sunset_date) ||
+          as.Date(effective_date) <= as.Date(annex_cfg$annexes$annex_3$sunset_date))
+        s232_xi_partner <- s232_xi_partner_heading(s232_note16_source)
+      if (!is.null(s232_xi_partner)) {
+        s232_xi_partner$products <- setdiff(
+          s232_note16_matches$hts10[s232_note16_matches$list_id %in% s232_xi_partner$list_ids],
+          heading_program_products)
+        .partner <- s232_xi_partner_rows(rates, s232_xi_partner)
+        rates$rate_232[.partner] <- pmax(0, s232_xi_partner$rate - rates$base_rate[.partner])
+        # Captured for the normalized emit (same shape as the other country totals).
+        denorm_state_s232_deals[[length(denorm_state_s232_deals) + 1L]] <- list(
+          program       = 'note16_xi_partner',
+          census_codes  = s232_xi_partner$countries,
+          deal_products = s232_xi_partner$products,
+          rate          = s232_xi_partner$rate,
+          rate_type     = 'floor'
+        )
+        message('  Note 16(c)(xi) partners (9903.82.22): ', round(s232_xi_partner$rate * 100),
+                '% in total on ', sum(.partner), ' product-country pairs')
+        rm(.partner)
+      }
 
       # 9903.82.01 zero-metal-content carve-out (Note 16(a)):
       # Articles classified in subdivision (c) lists that do not contain any
@@ -2369,6 +2396,8 @@ calculate_rates_for_revision <- function(
       if (!'floor_rate_232' %in% names(rates)) rates$floor_rate_232 <- NA_real_
       .annex3 <- coalesce(rates$s232_annex == 'annex_3', FALSE) & !(rates$hts10 %in% heading_program_products)
       rates$floor_rate_232[.annex3] <- annex_cfg$annexes$annex_3$floor_rate
+      if (!is.null(s232_xi_partner))
+        rates$floor_rate_232[s232_xi_partner_rows(rates, s232_xi_partner)] <- s232_xi_partner$rate
       if (exists('.pre_uk_rate_232', inherits = FALSE)) {
         uk_qualified <- coalesce(rates$modeled_s232_uk_metal_origin_qualification == 1, FALSE)
         rates$statutory_rate_232[uk_qualified] <- .pre_uk_rate_232[uk_qualified]
@@ -3062,13 +3091,16 @@ calculate_rates_for_revision <- function(
         ch99_code_col='ch99_code_ieepa_recip')
     }
 
-    # 6e. Recompute Annex III floor against post-MFN base_rate (same logic as 6d).
+    # 6e. Recompute the Annex III and 9903.82.22 totals against post-MFN base_rate
+    #     (same logic as 6d).
     if (!is.null(annex_cfg) && as.Date(effective_date) >= annex_cfg$effective_date &&
         's232_annex' %in% names(rates)) {
-      annex3_mask <- !is.na(rates$s232_annex) & rates$s232_annex == 'annex_3' &
-                     rates$base_rate < rates$statutory_base_rate
-      if (any(annex3_mask)) {
-        floor_val <- annex_cfg$annexes$annex_3$floor_rate
+      floor_val <- ifelse(rates$s232_annex %in% 'annex_3', annex_cfg$annexes$annex_3$floor_rate, NA_real_)
+      if (!is.null(s232_xi_partner))
+        floor_val[s232_xi_partner_rows(rates, s232_xi_partner)] <- s232_xi_partner$rate
+      floor_232_mask <- !is.na(floor_val) & rates$base_rate < rates$statutory_base_rate
+      if (any(floor_232_mask)) {
+        floor_val <- floor_val[floor_232_mask]
         # A floor says "total duty on this article is at least floor_val". It
         # must therefore be closed against the base it is expressed against:
         # the weighted base for the weighted rate, the STATUTORY base for the
@@ -3079,11 +3111,11 @@ calculate_rates_for_revision <- function(
         #
         # Same defect class as the §232 auto-rebate credit at step 4c: a value
         # computed under one basis reused under another.
-        rates$rate_232[annex3_mask] <-
-          pmax(0, floor_val - rates$base_rate[annex3_mask])
-        rates$statutory_rate_232[annex3_mask] <-
-          pmax(0, floor_val - rates$statutory_base_rate[annex3_mask])
-        message('  Annex III floor recomputation: updated ', sum(annex3_mask),
+        rates$rate_232[floor_232_mask] <-
+          pmax(0, floor_val - rates$base_rate[floor_232_mask])
+        rates$statutory_rate_232[floor_232_mask] <-
+          pmax(0, floor_val - rates$statutory_base_rate[floor_232_mask])
+        message('  Annex III and 9903.82.22 floor recomputation: updated ', sum(floor_232_mask),
                 ' pairs (weighted rate vs post-MFN base_rate; ',
                 'statutory rate vs statutory_base_rate)')
       }

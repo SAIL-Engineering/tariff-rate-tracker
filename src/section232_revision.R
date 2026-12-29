@@ -77,6 +77,36 @@ s232_note16_projection <- function(extraction,matches,products) {
   do.call(rbind,data)
 }
 
+# One origin named in a note 16 heading, as census codes.
+s232_note16_origin <- function(name) {
+  name <- sub('^a member nation of the European Union$','European Union',name)
+  result <- as.character(resolve_country_name(name))
+  if(!length(result) || anyNA(result)) stop('Unresolved note 16 origin: ',name)
+  result
+}
+
+# Heading 9903.82.22 (Proclamation 11032 clause 2(b), 91 FR 34087): the origins
+# it names, the note 16(c) lists it covers and its total, in its own words. NULL
+# where the revision does not print it, which is every one before 2026 Revision 10.
+s232_xi_partner_heading <- function(extraction) {
+  heading <- Filter(function(h) identical(h$code,'9903.82.22'),extraction$headings)
+  if(!length(heading)) return(NULL)
+  heading <- heading[[1]]
+  if(!exists('extract_countries_from_description',mode='function'))
+    source(here::here('src/05_parse_policy_params.R'))
+  names <- extract_countries_from_description(heading$description)
+  if(!length(names)) stop('Missing note 16(xi) partner inventory')
+  if(!identical(heading$formula_kind,'column1_floor') || !length(heading$list_ids))
+    stop('Unreviewed terms of heading 9903.82.22')
+  list(countries=unique(unlist(lapply(names,s232_note16_origin),use.names=FALSE)),
+    list_ids=unlist(heading$list_ids),rate=heading$rate)
+}
+
+# The rows that heading reaches: `partner` with the tariff numbers it covers.
+s232_xi_partner_rows <- function(rates,partner) {
+  rates$hts10 %in% partner$products & rates$country %in% partner$countries
+}
+
 mark_s232_note16_scope <- function(rates,projection) {
   at <- match(rates$hts10,projection$hts10)
   candidate <- !is.na(at) & projection$s232_note16_status[at]=='candidate_requires_legal_predicates'
@@ -115,21 +145,9 @@ compile_s232_note16_fragment <- function(extraction,products,jurisdictions=NULL)
   if(is.null(jurisdictions)) {
     if(!file.exists(here::here('resources/gn3_column2_countries.csv')))
       stop('Missing GN 3(b) country evidence')
-    country <- function(name) {
-      name <- sub('^a member nation of the European Union$','European Union',name)
-      result <- as.character(resolve_country_name(name))
-      if(!length(result) || anyNA(result)) stop('Unresolved note 16 origin: ',name)
-      result
-    }
-    partner <- Filter(function(h) identical(h$code,'9903.82.22'),extraction$headings)
-    partner_codes <- character()
-    if(length(partner)) {
-      if(!exists('extract_countries_from_description',mode='function'))
-        source(here::here('src/05_parse_policy_params.R'))
-      names <- extract_countries_from_description(partner[[1]]$description)
-      if(!length(names)) stop('Missing note 16(xi) partner inventory')
-      partner_codes <- unlist(lapply(names,country),use.names=FALSE)
-    }
+    country <- s232_note16_origin
+    partner <- s232_xi_partner_heading(extraction)
+    partner_codes <- if(is.null(partner)) character() else partner$countries
     jurisdictions <- list(all=as.character(read.csv(here::here('resources/census_codes.csv'))$Code),
       uk=country('United Kingdom'),russia=country('Russian Federation'),
       non_ntr=load_non_ntr_countries(extraction$revision,'2026-04-06',strict=TRUE),
