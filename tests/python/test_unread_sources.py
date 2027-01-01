@@ -135,11 +135,31 @@ def test_a_basic_edition_released_in_december_is_never_hidden_by_the_old_one(sto
     assert not GREEN_WORDS.search(message + _out(store))
     assert "gate=review" in _out(store) and upstream_reads.last_read("US") == TODAY
     capsys.readouterr()
-    # Dated and cleared by a person, it is rolled out.
+    # Dated and cleared by a person, it is rolled out on that day and not before.
     csv = usitc_native.CSV_PATH
     csv.write_text(re.sub(r"2027_basic,.*", "2027_basic,2027-01-01,NA,NA,NA,NA,FALSE,NA,NA,NA,NA,NA,NA", csv.read_text()))
+    monkeypatch.setattr(adapter, "_today", lambda: TODAY)
+    assert _gate("US", adapter) == (0, "")
+    assert "in effect from 2027-01-01" in capsys.readouterr().out and "gate=in_progress" in _out(store)
+    monkeypatch.setattr(adapter, "_today", lambda: dt.date(2027, 1, 1))
     assert _gate("US", adapter)[0] is None
     assert "NEW revision 2027_basic" in capsys.readouterr().out
+
+
+def test_a_basic_edition_usitc_dates_itself_needs_no_person(store, monkeypatch, capsys):
+    """USITC's list gives the 2027 edition a target of 01/01/2027. The 2026 edition's target was 12/31/2025, a day of
+    the year before, and such a date is still a person's to settle."""
+    listed = [{"name": "2026HTSRev24", "releaseStartDate": "12/07/2026", "target": "12/07/2026", "status": "archive"},
+              {"name": "2027HTSBasic", "releaseStartDate": "12/31/2026", "target": "01/01/2027", "status": "current"}]
+    adapter, csv = _usitc_answers(monkeypatch, store, json.dumps(listed).encode())
+    monkeypatch.setattr(adapter, "_today", lambda: dt.date(2027, 1, 1))
+    assert _gate("US", adapter)[0] is None
+    assert "NEW revision 2027_basic" in capsys.readouterr().out
+    assert "2027_basic,2027-01-01," in csv.read_text()
+    listed[1]["target"] = "12/31/2026"
+    adapter, csv = _usitc_answers(monkeypatch, store, json.dumps(listed).encode())
+    code, message = _gate("US", adapter)
+    assert code == 1 and "2027_basic (released 2026-12-31)" in message
 
 
 def test_a_rollout_that_was_to_ask_usitc_stops_and_names_the_way_round(store, monkeypatch):

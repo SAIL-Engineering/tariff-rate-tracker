@@ -13,11 +13,16 @@ byte-compatible with the readr originals — verified against live runs.
 """
 from __future__ import annotations
 
+import datetime as _dt
 from pathlib import Path
 
 from . import AcquireResult
 
 import usitc_native as _native   # scripts/hts_automation is on sys.path
+
+
+def _today() -> _dt.date:
+    return _dt.date.today()
 
 
 def _result(kv: dict) -> AcquireResult:
@@ -85,6 +90,9 @@ def check_latest(spec: dict, args):
         named = ", ".join(f"{r['revision']} (released {r['effective_date']})" for r in waiting)
         review = (f"USITC lists {named}, newer than {res.rev_id}, and it waits for its effective date. Put its row in "
                   f"config/revision_dates.csv with that date and needs_review FALSE, commit it, and the next run rolls it out")
+    if not review and _dt.date.fromisoformat(res.effective_date) > _today():
+        return UpstreamCheck(status="in_progress", detail=f"USITC released {res.rev_id}, in effect from "
+                                                          f"{res.effective_date}; it is rolled out on that day")
     return UpstreamCheck(
         status="available",
         rev_id=res.rev_id, year=res.year, rev_num=res.rev_num,

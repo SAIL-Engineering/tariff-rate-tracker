@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-from usitc_native import REPO_ROOT, UA
+from usitc_native import REPO_ROOT
 
 RESTSTOP_URL = "https://hts.usitc.gov/reststop/file"
 JURISDICTION = "US"
@@ -643,8 +643,7 @@ def download_pdf(url: str, destination: Path, attempts: int = 4) -> None:
     last_error: Exception | None = None
     for attempt in range(1, attempts + 1):
         try:
-            request = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(url, timeout=120) as response:
                 data = response.read()
             if not data.startswith(b"%PDF"):
                 raise ValueError("response is not a PDF")

@@ -453,6 +453,8 @@ def build_chapter99_notes(ctx: RunCtx, allow_large_diff: bool = False) -> bool:
     out = ctx.artifact("ch99_notes_json")
     cmd = [sys.executable, str(CH99_NOTES_STEP), "--revision", ctx["revision"], "--out", str(out),
            "--notes-root", str(Path(ctx["notes_dir"]).parent)]
+    if ctx.get("dataset_json"):
+        cmd += ["--edition-json", str(ctx["dataset_json"])]
     if allow_large_diff:
         cmd += ["--max-removed-pct", "100"]
     print("  $ " + " ".join(cmd), flush=True)

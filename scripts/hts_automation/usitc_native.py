@@ -45,7 +45,9 @@ BASE_URL = "https://www.usitc.gov/sites/default/files/tata/hts"
 # identical JSON schema.
 CURRENT_EXPORT_URL = ("https://hts.usitc.gov/reststop/exportList"
                       "?from=0100&to=9999&format=JSON&styles=false")
-UA = {"User-Agent": "tariff-rate-tracker hts-automation (python)"}
+# Every request to usitc.gov goes out under Python's standard User-Agent, which is what this program is. Both USITC
+# hosts refuse (403) a name they do not know, as they refuse a browser's name on a program: from 2026-12-14 to
+# 2026-12-31 the release list and the notes were refused for a name of our own (tests/python/test_usitc_program_name.py).
 
 FIELDS = ["revision", "effective_date", "policy_effective_date", "tpc_date",
           "policy_event", "tpc_policy_revision", "needs_review",
@@ -113,8 +115,7 @@ def fetch_usitc_releases(min_year: int = 2025) -> list[dict]:
     """releaseList → [{revision, effective_date(date), name}], oldest first. Raises SourceUnread when it was not read."""
     print("Fetching release list from USITC API...")
     try:
-        with urllib.request.urlopen(
-                urllib.request.Request(API_URL, headers=UA), timeout=60) as resp:
+        with urllib.request.urlopen(API_URL, timeout=60) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:                        # noqa: BLE001
         raise SourceUnread(f"USITC's release list, {API_URL}: {exc}") from exc
@@ -134,6 +135,15 @@ def fetch_usitc_releases(min_year: int = 2025) -> list[dict]:
                                         "%m/%d/%Y").date()
         except ValueError:
             eff = None
+        # A Basic edition is released in the last days of the year before. Where USITC's own `target` is a day of the
+        # edition's year, that is the day it takes effect; where it is not, the row waits for a person, as before.
+        if rev and rev.endswith("_basic"):
+            try:
+                target = _dt.datetime.strptime(item.get("target") or "", "%m/%d/%Y").date()
+            except ValueError:
+                target = None
+            if target and target.year == parse_revision_id(rev)[0]:
+                eff = target
         if rev and eff and (eff.year >= min_year
                             or rev.startswith(str(min_year))):
             out.append({"revision": rev, "effective_date": eff,
@@ -323,8 +333,7 @@ def release_is_current(revision: str, releases: list[dict] | None = None) -> boo
     just reports the original download error."""
     if releases is None:
         try:
-            req = urllib.request.Request(API_URL, headers=UA)
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with urllib.request.urlopen(API_URL, timeout=60) as resp:
                 releases = json.load(resp)
         except Exception:                               # noqa: BLE001
             return False
@@ -376,9 +385,6 @@ def download_hts_file(url: str, dest: Path, fmt: str,
     # A record left by an earlier download must never describe these bytes.
     record.unlink(missing_ok=True)
     try:
-        # No custom User-Agent here: the www.usitc.gov static host's WAF
-        # allows stock tool UAs (python-urllib, curl, libcurl) but 403s
-        # custom and browser-like strings.
         with urllib.request.urlopen(url, timeout=300) as resp, \
                 dest.open("wb") as out:
             while chunk := resp.read(1 << 20):

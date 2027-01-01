@@ -70,9 +70,10 @@ def offline(tmp_path, monkeypatch):
     return texts
 
 
-def run_step(tmp_path, revision, notes_root=None):
+def run_step(tmp_path, revision, notes_root=None, edition_json=None):
     out = tmp_path / "hts_notes" / revision / f"us_{revision}.ch99_notes.json"
     argv = ["--revision", revision, "--out", str(out)] + (["--notes-root", str(notes_root)] if notes_root else [])
+    argv += ["--edition-json", str(edition_json)] if edition_json else []
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         code = step.main(argv)
@@ -250,6 +251,29 @@ def test_the_drift_gate_reads_the_immediately_previous_revision(tmp_path, offlin
     assert not out.exists() and not step.manifest_path(out).exists()
 
 
+def test_notes_of_a_subchapter_usitc_deleted_are_not_lost_notes(tmp_path, offline, capsys):
+    """The 2027 Basic edition deleted four subchapters whose trade agreement provisions had expired, and with them 33 of
+    the 97 notes. The edition's own export settles it: a deleted subchapter has no headings left in it."""
+    root = tmp_path / "hts_notes"
+    write_manifest(root, "2026_rev_24", ["I-1", "III-1", "III-2", "XV-1", "XV-2", "XVIII-1"])
+    offline["2027_basic"] = chapter99("2027_basic")
+    export = tmp_path / "edition.json"
+
+    def edition(*headings):
+        export.write_text(json.dumps([{"htsno": h} for h in ("0101.21.00", *headings)]))
+        return run_step(tmp_path, "2027_basic", notes_root=root, edition_json=export)
+    code, out, err = edition("9901.00.50", "9903.01.01")
+    assert code == 0, err
+    assert "deleted by USITC with their subchapters: XV-1, XV-2, XVIII-1" in capsys.readouterr().out
+    assert json.loads(step.manifest_path(out).read_text())["notes"] == ["I-1", "III-1", "III-2"]
+    # A subchapter that still has headings lost its notes to the parse, not to USITC.
+    code, _, err = edition("9901.00.50", "9903.01.01", "9915.02.05")
+    assert code == 2 and "2 of the 6 chapter 99 notes" in err and "XV-1" in err and "XVIII-1" not in err
+    # An export with no Chapter 99 at all settles nothing.
+    code, _, err = edition()
+    assert code == 2 and "3 of the 6 chapter 99 notes" in err
+
+
 # ─── Isolation from the rest of the rollout ──────────────────────────
 
 def test_a_chapter99_parse_failure_leaves_the_rest_of_the_rollout_intact(tmp_path, offline, monkeypatch):
@@ -349,6 +373,7 @@ def test_allow_large_diff_lifts_the_chapter99_drift_gate(tmp_path, monkeypatch, 
         cmd, 2, stderr="ERROR: invented\n"))
     refresh.do_notes(spec, ctx, SimpleNamespace(allow_large_diff=allow_large_diff))
     assert len(steps) == 1 and steps[0][1] == str(refresh.CH99_NOTES_STEP)
+    assert steps[0][steps[0].index("--edition-json") + 1] == ctx["dataset_json"]
     assert ("--max-removed-pct" in steps[0]) is allow_large_diff
     if allow_large_diff:
         assert steps[0][steps[0].index("--max-removed-pct") + 1] == "100"

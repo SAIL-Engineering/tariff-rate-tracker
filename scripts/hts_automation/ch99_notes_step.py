@@ -12,7 +12,8 @@ build_ch99_notes.py (format: schemas/ch99_notes.v1.schema.json). Only once every
 
 Fails (exit 2, nothing written, a PDF it downloaded removed again) on a download, header or parse failure, or when
 more than --max-removed-pct of the notes of the immediately previous revision are gone: the newest manifest under
---notes-root of an older revision, ordered by year and revision number. refresh.py runs this as its own process and
+--notes-root of an older revision, ordered by year and revision number. Notes of a subchapter with no headings left in
+the revision's own export (--edition-json) were deleted by USITC with it, and are not counted. refresh.py runs this as its own process and
 isolates its failure: the alarm is raised and the rest of the rollout ships everything else.
 
 Never published to Pinecone: the classification search reads the notes step's own corpus, which stops at chapter 98.
@@ -102,23 +103,40 @@ def chapter99_notes(text: str, revision: str) -> list[dict]:
     return [{"subchapter": n["subchapter"], "number": str(n["number"]), "text": n["text"]} for n in notes]
 
 
-def lost_notes(previous: Path, notes: list[dict], max_removed_pct: float) -> str | None:
+def subchapter_heading(key: str) -> str:
+    """The heading a note's subchapter holds: XV-3 -> 9915."""
+    values = [{"I": 1, "V": 5, "X": 10, "L": 50}[c] for c in key.partition("-")[0]]
+    return f"99{sum(-v if v < max(values[i:]) else v for i, v in enumerate(values)):02d}"
+
+
+def chapter99_headings(export: Path) -> set[str]:
+    """The four-digit headings of Chapter 99 in a revision's JSON export."""
+    rows = json.loads(export.read_text(encoding="utf-8"))
+    return {number[:4] for row in rows if (number := str(row.get("htsno") or "")).startswith("99")}
+
+
+def lost_notes(previous: Path, notes: list[dict], max_removed_pct: float, headings: set[str] = frozenset()) -> str | None:
     """Why the parse is refused, when it lost too many of the previous revision's notes; None when it did not."""
     before = set(json.loads(previous.read_text(encoding="utf-8"))["notes"])
     lost = before - {note_key(n) for n in notes}
+    deleted = {key for key in lost if headings and subchapter_heading(key) not in headings}
+    if deleted:
+        print(f"deleted by USITC with their subchapters: {', '.join(sorted(deleted))}", flush=True)
+    lost -= deleted
     if before and 100.0 * len(lost) / len(before) > max_removed_pct:
         return f"{len(lost)} of the {len(before)} chapter 99 notes of {previous.name} are gone: {sorted(lost)[:10]}"
     return None
 
 
-def build_outputs(revision: str, pdf: Path, notes_root: Path | None, max_removed_pct: float) -> tuple[str, dict]:
+def build_outputs(revision: str, pdf: Path, notes_root: Path | None, max_removed_pct: float,
+                  edition_json: Path | None = None) -> tuple[str, dict]:
     """The notes file's text and its manifest; raises StepError (or an I/O error) on any failure."""
     release = release_for_revision(revision)
     url = source_url(release, "Chapter 99")
     notes = chapter99_notes(pdf_text(pdf), revision)
     previous = previous_manifest(notes_root, revision) if notes_root else None
     if previous:
-        problem = lost_notes(previous, notes, max_removed_pct)
+        problem = lost_notes(previous, notes, max_removed_pct, chapter99_headings(edition_json) if edition_json else set())
         if problem:
             raise StepError(problem)
         print(f"drift gate passed against {previous.name}", flush=True)
@@ -149,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--notes-root", type=Path,
                    help="the directory of per-revision notes directories (data/hts_notes), for the drift gate")
+    p.add_argument("--edition-json", type=Path,
+                   help="the revision's JSON export, to tell notes USITC deleted from notes the parse lost")
     p.add_argument("--max-removed-pct", type=float, default=10.0)
     a = p.parse_args(argv)
     if revision_key(a.revision) is None:
@@ -160,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         if not pdf.is_file():
             download_pdf(source_url(release_for_revision(a.revision), "Chapter 99"), pdf)
             downloaded = True
-        text, manifest = build_outputs(a.revision, pdf, a.notes_root, a.max_removed_pct)
+        text, manifest = build_outputs(a.revision, pdf, a.notes_root, a.max_removed_pct, a.edition_json)
         write_outputs(a.out, text, manifest)
     except (StepError, ValueError, KeyError, OSError, RuntimeError) as error:
         if downloaded:
