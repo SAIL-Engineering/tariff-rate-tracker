@@ -1,0 +1,13 @@
+{
+  "document": "proclamation-2026-12-31-canadian-autos",
+  "signed": "2026-12-31",
+  "url": "https://www.whitehouse.gov/presidential-actions/2026/12/strengthening-actions-taken-to-adjust-imports-of-automobiles-and-their-parts-into-the-united-states/",
+  "retrieved": "2026-12-31",
+  "federal_register_document": null,
+  "note": "White House text; not yet in the Federal Register when retrieved.",
+  "files": {
+    "proclamation.txt": "a28923109a940bd1adb5dc2cfa775d505af22a34e713acaf86391598d3c7a9fb",
+    "annex.txt": "71dd6484a46930cfa86f9bf49af1651889209efd21a35f2e20618fa2997b884d"
+  },
+  "annex_pdf_sha256": "fd70bc3cc015ec04b77a4884dc673eb3099f55d674b38831f05bd48040c47b44"
+}

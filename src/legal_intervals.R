@@ -2,6 +2,7 @@
 # until the next release. Daily aggregate intervals split at legal events;
 # executable shipment rules retain the exact instants independently.
 
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 legal_event_days <- function(value) {
   dates <- character()
   visit <- function(x) {
@@ -463,7 +464,7 @@ calculate_revision_legal_states <- function(products,ch99_data,hts_raw,usmca,cou
   }
   # Section 301 source windows include exclusions, grant/extension chronology,
   # maritime suspension and amendments to historical classification references.
-  if(grepl('^202[56]_',revision_id)) {
+  if(is_source_bound_revision(revision_id)) {
     if(!exists('load_s301_revision_source',mode='function')) source(here::here('src/section301_revision.R'))
     source_events$section301 <- load_s301_revision_source(revision_id,download=FALSE)
     if(!exists('load_reciprocal_scope',mode='function')) source(here::here('src/ieepa_reciprocal_revision.R'))

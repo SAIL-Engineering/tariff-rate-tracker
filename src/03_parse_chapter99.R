@@ -340,6 +340,37 @@ classify_resolution_status <- function(ch99_code, country_type) {
 # Main Parsing Function
 # =============================================================================
 
+#' Headings a proclamation has enacted and the schedule does not print yet
+#'
+#' resources/ch99_proclaimed_headings.json holds each one in the export's own
+#' fields, with its source and the first revision it belongs to. A revision that
+#' prints the heading uses its own row, and must agree with the rate enacted.
+#' A program's `effective_date` in config/policy_params.yaml says when it starts.
+add_proclaimed_headings <- function(hts_raw, revision_id, path = here::here('resources', 'ch99_proclaimed_headings.json')) {
+  if (is.null(revision_id) || !grepl('^[0-9]{4}_(basic|rev_[0-9]+)$', revision_id)) return(hts_raw)
+  order_of <- function(revision) {
+    number <- sub('^rev_', '', sub('^[0-9]{4}_', '', revision))
+    as.integer(substr(revision, 1, 4)) * 1000L + if (number == 'basic') 0L else as.integer(number)
+  }
+  codes <- vapply(hts_raw, function(x) x$htsno %||% '', character(1))
+  for (heading in fromJSON(path, simplifyDataFrame = FALSE)) {
+    if (order_of(revision_id) < order_of(heading$first_revision)) next
+    if (!file.exists(here::here(heading$source, 'source.json'))) stop('Proclaimed heading without its source: ', heading$htsno)
+    at <- match(heading$htsno, codes)
+    if (!is.na(at)) {
+      if (!identical(parse_ch99_rate(hts_raw[[at]]$general), parse_ch99_rate(heading$general)))
+        stop('The schedule prints another rate than the proclamation for ', heading$htsno, ' in ', revision_id)
+      next
+    }
+    row <- c(heading[c('htsno', 'description', 'general', 'special', 'other')], list(indent = '0', units = list(), footnotes = NULL))
+    after <- max(which(grepl('^9903\\.', codes) & codes < heading$htsno))
+    hts_raw <- append(hts_raw, list(row), after); codes <- append(codes, heading$htsno, after)
+    message('  Proclaimed heading not printed in ', revision_id, ': ', heading$htsno, ' (', heading$source, ')')
+  }
+  hts_raw
+}
+
+
 #' Parse all Chapter 99 entries from HTS JSON
 #'
 #' @param json_path Path to HTS JSON file
@@ -357,6 +388,7 @@ parse_chapter99 <- function(json_path, revision_id = NULL) {
   # Read JSON
   hts_raw <- fromJSON(json_path, simplifyDataFrame = FALSE)
   message('  Total items: ', length(hts_raw))
+  hts_raw <- add_proclaimed_headings(hts_raw, revision_id)
 
   # Filter to Chapter 99 entries (9903.xx.xx)
   ch99_items <- Filter(function(x) {

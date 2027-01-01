@@ -337,6 +337,36 @@ section_232_headings:
         ch99_codes: ['9903.45.46', '9903.45.50']
         quantity_fact: rated_watts
 
+  # Refined copper: proclamation of December 30, 2026, heading 9903.82.27. Every
+  # origin, on full value and on top of any special rate (note 16(b)); no UK,
+  # agreement or USMCA rate. Outside the forced-labor duties (note 52(f)(1)).
+  refined_copper:
+    effective_date: '2027-01-01'
+    prefixes: ['74031100', '74031200', '74031300', '74031900', '74032100', '74032200', '74032901']
+    default_rate: 0.15
+    rate_steps:
+      - effective_date: '2028-01-01'
+        rate: 0.30
+        source: 'Proclamation of December 30, 2026, clause (2) and annex B; resources/legal_evidence/proclamation-2026-12-30-refined-copper'
+    usmca_exempt: false
+    ch99_code: '9903.82.27'
+  # Anthracite coal: proclamation of December 21, 2026, U.S. note 54. On top of any
+  # special rate; 2701.11.00 is free in column 1.
+  anthracite_coal:
+    effective_date: '2027-01-11'
+    prefixes: ['27011100']
+    default_rate: 1.00
+    usmca_exempt: false
+    ch99_code: '9903.82.65'
+    ch99_code_by_country:
+      '4120': '9903.82.66'           # United Kingdom, +10%
+      'eu': '9903.82.67'             # 15% including the column 1 rate
+      '5880': '9903.82.67'
+      '4411': '9903.82.67'           # Liechtenstein
+      '5800': '9903.82.67'
+      '4419': '9903.82.67'           # Switzerland
+      '5830': '9903.82.67'
+
 # --- Section 232 country exemptions (pre-March 2025) ---
 # TRQ/quota agreements and full exemptions from Proclamations 9705/9704.
 # These are NOT encoded in the HTS JSON — the tariff schedule shows "all countries"

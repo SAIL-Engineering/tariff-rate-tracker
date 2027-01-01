@@ -1,6 +1,6 @@
 // Do lookups answer across the new year, with the law of each day?
 //
-// Reads the 2026_rev_22 to 2026_rev_24 rows and asks SAIL's own row picker
+// Reads the 2026_rev_22 to 2027_basic rows and asks SAIL's own row picker
 // (findRateForDate) for each day. Read only: it runs SELECT statements and
 // nothing else. Run it from SAIL's server folder, which has tsx and the
 // production reader:
@@ -34,7 +34,7 @@ if (parquet) {
   let duckdb: any;
   try { duckdb = createRequire(tracker)('@duckdb/node-api'); } catch { duckdb = createRequire(main)('@duckdb/node-api'); }
   const db = await (await duckdb.DuckDBInstance.create(':memory:', { memory_limit: '4GB', threads: '4' })).connect();
-  const files = ['2026_rev_22', '2026_rev_23', '2026_rev_24'].map((r) => `'${parquet}/revision=${r}/*.parquet'`);
+  const files = ['2026_rev_22', '2026_rev_23', '2026_rev_24', '2027_basic'].map((r) => `'${parquet}/revision=${r}/*.parquet'`);
   const present = (await import('node:fs')).readdirSync(parquet);
   const list = files.filter((f) => present.some((p) => f.includes(`/${p}/`))).join(',');
   await db.run(`CREATE VIEW rates AS SELECT * FROM read_parquet([${list}], hive_partitioning = true, union_by_name = true)`);
@@ -56,15 +56,17 @@ const next = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86400000
 //    day from 2026-10-30 to 2027-12-31 once.
 const windows = await read(`SELECT revision, effective_date::VARCHAR AS effective, valid_from::VARCHAR AS opens,
   valid_until::VARCHAR AS closes, count(*)::INTEGER AS n FROM rates
-  WHERE revision IN ('2026_rev_22','2026_rev_23','2026_rev_24') GROUP BY ALL ORDER BY 3`);
+  WHERE revision IN ('2026_rev_22','2026_rev_23','2026_rev_24','2027_basic') GROUP BY ALL ORDER BY 3`);
 console.table(windows);
 check(windows.length > 0 && windows.every((w) => w.effective === w.opens), 'every window has effective_date = valid_from');
 check(windows.every((w, i) => i === 0 || w.opens === next(windows[i - 1].closes)), 'no day is covered twice and none is skipped');
 check(windows.at(-1)?.closes === '2027-12-31', 'the last covered day is 2027-12-31');
-check(windows.some((w) => w.opens === '2027-01-01'), 'a window opens on 2027-01-01');
+check(windows.filter((w) => w.revision === '2027_basic').map((w) => w.opens).join() === '2027-01-01,2027-01-10,2027-01-11,2027-06-23',
+  '2027 Basic opens on Jan 1, Jan 10, Jan 11 and Jun 23');
+check(windows.every((w) => w.opens < '2027-01-01' ? w.revision !== '2027_basic' : w.revision === '2027_basic'), 'no other revision answers a 2027 date');
 
 // 2. SAIL's picker, on real goods.
-const DAYS = ['2026-12-03', '2026-12-04', '2026-12-31', '2027-01-01', '2027-01-09', '2027-01-10', '2027-06-22', '2027-06-23', '2027-12-31', '2028-01-01'];
+const DAYS = ['2026-12-03', '2026-12-04', '2026-12-31', '2027-01-01', '2027-01-09', '2027-01-10', '2027-01-11', '2027-06-22', '2027-06-23', '2027-12-31', '2028-01-01'];
 const COVERED = DAYS.slice(0, -1);
 const goods: Array<[string, string, string]> = [
   ['9403409060', '5520', 'wooden kitchen cabinets, Vietnam'],
@@ -83,12 +85,19 @@ const goods: Array<[string, string, string]> = [
   ['8471300100', '5880', 'laptops, Japan (nothing dated)'],
   ['8427104010', '5880', 'electric forklifts, Japan (9903.82.22)'],
   ['8427104010', '5700', 'electric forklifts, China (9903.82.09)'],
+  ['7403110000', '3370', 'copper cathodes, Chile (9903.82.27)'],
+  ['7403110000', '1220', 'copper cathodes, Canada (9903.82.27)'],
+  ['7403110000', '4120', 'copper cathodes, United Kingdom (9903.82.27)'],
+  ['2701110000', '5650', 'anthracite, Philippines (9903.82.65)'],
+  ['2701110000', '4120', 'anthracite, United Kingdom (9903.82.66)'],
+  ['2701110000', '5880', 'anthracite, Japan (9903.82.67)'],
+  ['7407103000', '2010', 'copper bars, Mexico (9903.82.02)'],
 ];
 const pairs = goods.map(([h, c]) => `('${h}','${c}')`).join(',');
 const rows = await read(`SELECT hts10, country, effective_date::VARCHAR AS effective_date, valid_from::VARCHAR AS valid_from,
   valid_until::VARCHAR AS valid_until, revision, rate_232, statutory_rate_301, rate_301, rate_s301fl, rate_s301_maritime,
   total_rate, ch99_code_232, ch99_code_301, ch99_code_s301_maritime, calc_status, ch99_rules_json
-  FROM rates WHERE revision IN ('2026_rev_22','2026_rev_23','2026_rev_24') AND (hts10, country) IN (${pairs})`);
+  FROM rates WHERE revision IN ('2026_rev_22','2026_rev_23','2026_rev_24','2027_basic') AND (hts10, country) IN (${pairs})`);
 const on = (h: string, c: string, day: string): Row | null => findRateForDate(rows.filter((r) => r.hts10 === h && r.country === c), day);
 const near = (a: unknown, b: number) => typeof a === 'number' && Math.abs(a - b) < 1e-9;
 
@@ -128,19 +137,44 @@ for (const d of ['2026-12-31', '2027-01-01']) {
   check(near(japan?.floor_rate, 0.15) && near(r('8427104010', '5880', d).total_rate, 0.15) && near(china?.statutory_rate, 0.25) && china?.floor_rate === undefined,
     `electric forklifts, ${d}: 15% in total from Japan, + 25% from China`);
 }
+for (const c of ['3370', '1220', '4120']) check(near(r('7403110000', c, '2026-12-31').rate_232, 0) && near(r('7403110000', c, '2027-01-01').rate_232, 0.15)
+  && r('7403110000', c, '2027-01-01').ch99_code_232 === '9903.82.27', `copper cathodes, ${c}: no duty on Dec 31, 15% on Jan 1`);
+for (const [c, rate, code] of [['5650', 1, '9903.82.65'], ['4120', 0.1, '9903.82.66'], ['5880', 0.15, '9903.82.67']] as const)
+  check(near(r('2701110000', c, '2027-01-10').rate_232, 0) && near(r('2701110000', c, '2027-01-11').rate_232, rate)
+    && r('2701110000', c, '2027-01-11').ch99_code_232 === code, `anthracite, ${c}: no duty on Jan 10, ${rate * 100}% on Jan 11`);
+check(near(r('7407103000', '2010', '2026-12-31').rate_232, 0.5), 'copper bars, Mexico: 50%, with no relief for USMCA goods (note 16(b))');
+const split = await read(`SELECT hts10, rate_232 FROM rates WHERE revision = '2027_basic' AND valid_from = '2027-01-01' AND country = '5700'
+  AND hts10 IN ('7616995155','7616995191','8536908540','8536908590')`);
+check(split.length === 4 && split.every((x) => near(x.rate_232, x.hts10.startsWith('7616') ? 0.5 : 0.25)), 'numbers split on Jan 1 keep the metals duty');
+
+// January 1, over every product both editions have: nothing moves but what the law moves.
+const [jan] = await read(`WITH o AS (SELECT hts10, country, total_rate FROM rates WHERE revision = '2026_rev_24' AND valid_from = '2026-12-04'),
+    n AS (SELECT hts10, country, total_rate FROM rates WHERE revision = '2027_basic' AND valid_from = '2027-01-01'),
+    j AS (SELECT hts10, country, (o.total_rate IS NULL) <> (n.total_rate IS NULL) OR coalesce(abs(o.total_rate - n.total_rate) > 1e-9, false) AS moved,
+        country = '2190' OR regexp_matches(hts10, '^(7403(11|12|13|19|21|22|29)|94016140(11|31)|94016160(11|31)|9403409060)') OR (country = '5880' AND regexp_matches(hts10, '^(17041000|17049010)')) AS meant
+      FROM o JOIN n USING (hts10, country))
+  SELECT (count(*) FILTER (moved))::INTEGER AS moved, (count(*) FILTER (moved AND NOT meant))::INTEGER AS surprises,
+    (list(hts10 || ' ' || country) FILTER (moved AND NOT meant))[1:5]::VARCHAR AS examples FROM j`);
+check(jan.moved > 0 && jan.surprises === 0, `Jan 1: ${jan.moved} totals move${jan.surprises ? `, ${jan.surprises} of them not meant to: ${jan.examples}` : ', each one meant to (Nicaragua, refined copper, wood, Japan confectionery)'}`);
 
 // 3. The whole table against the rows it replaces, through the first Revision 24 window.
 if (saved) {
   // Note 16(c)(xi), as this build read it: the origins of 9903.82.22 go from + 25% to 15% in total.
   const note16 = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../data/processed/s232_note16_sources/2026_rev_24.json'), 'utf8'));
   const xi = note16.lists.find((l: any) => l.id === 'xi').includes.join('|');
+  // Numbers that replaced one note 16 still names, and USMCA goods of the metals lists, whose duty the saved rows lowered.
+  const named = new Set(note16.lists.flatMap((l: any) => l.includes).filter((c: string) => c.length === 10));
+  const carried = readFileSync(path.resolve(import.meta.dirname, '../resources/hts_statistical_transfers.csv'), 'utf8').trim().split('\n').slice(1)
+    .map((l) => l.split(',')).filter(([, old]) => named.has(old)).map(([, , now]) => `'${now}'`).join(',');
   for (const [day, was] of [['2026-11-10', '2026-11-10'], ['2026-11-12', '2026-11-12'], ['2026-12-04', '2026-11-12']]) {
     const [t] = await read(`WITH o AS (SELECT hts10, country, total_rate, ch99_code_232, rate_232, floor_rate_232 FROM read_parquet('${saved}/revision=2026_rev_23/*.parquet') WHERE valid_from = '${was}'),
-        n AS (SELECT hts10, country, total_rate, ch99_code_232, floor_rate_232 FROM rates WHERE valid_from = '${day}' AND revision <> '2026_rev_22'),
+        n AS (SELECT hts10, country, total_rate, ch99_code_232, floor_rate_232, s232_annex FROM rates WHERE valid_from = '${day}' AND revision <> '2026_rev_22'),
         j AS (SELECT hts10, country, o.hts10 IS NULL AS added, n.hts10 IS NULL AS gone,
             (o.total_rate IS NULL) <> (n.total_rate IS NULL) OR coalesce(abs(o.total_rate - n.total_rate) > 1e-9, false) AS moved,
             coalesce(regexp_matches(hts10, '^(${xi})') AND o.rate_232 = 0.25 AND o.floor_rate_232 IS NULL AND n.floor_rate_232 = 0.15, false) AS partner,
             (o.ch99_code_232 = n.ch99_code_232 AND n.ch99_code_232 BETWEEN '9903.76.20' AND '9903.76.24')
+              OR hts10 IN (${carried})
+              OR (country IN ('1220', '2010') AND n.s232_annex IN ('annex_1a', 'annex_1b', 'annex_3') AND n.total_rate > o.total_rate)
               OR (hts10 IN ('9403608093', '9403910080') AND n.total_rate IS NULL)
               OR ('${day}' >= '2026-12-04' AND regexp_matches(hts10, '^(28046100|3818000020|3818000040|3818000045|3818000050|3818000091|85414200|85414300)')) AS meant
           FROM o FULL JOIN n USING (hts10, country))
@@ -149,7 +183,7 @@ if (saved) {
         (count(*) FILTER (moved AND NOT partner AND NOT coalesce(meant, false)))::INTEGER AS surprises,
         (list(hts10 || ' ' || country) FILTER (moved AND NOT partner AND NOT coalesce(meant, false)))[1:5]::VARCHAR AS examples FROM j`);
     check(t.n > 0 && t.unpaired === 0, `${day}: the same products and origins as the saved rows (${t.n}, ${t.unpaired} unpaired)`);
-    check(t.surprises === 0, `${day}: ${t.moved} totals move, ${t.surprises ? `${t.surprises} of them not meant to: ${t.examples}` : `each one meant to (${t.partners} by 9903.82.22; wood, polysilicon)`}`);
+    check(t.surprises === 0, `${day}: ${t.moved} totals move, ${t.surprises ? `${t.surprises} of them not meant to: ${t.examples}` : `each one meant to (${t.partners} by 9903.82.22; wood, polysilicon, split numbers, USMCA metals)`}`);
   }
 }
 

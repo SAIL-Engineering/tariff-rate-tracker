@@ -396,7 +396,24 @@ build_gn_program_countries_for_revision <- function(revision, release_name) {
       source_hash = digest_or_na(pdf))
   }
   if (length(rows) == 0) return(NULL)
-  bind_rows(rows)
+  drop_terminated_beneficiaries(bind_rows(rows))
+}
+
+# A designation ends on the day its proclamation sets, which can be before the
+# note stops printing the country. General note 16(a) of the 2027 Basic Edition
+# still lists Rwanda and South Africa.
+TERMINATED_BENEFICIARIES <- tibble::tribble(
+  ~symbol, ~census_code, ~terminated_on, ~source,
+  'D', '7690', '2027-01-01', 'resources/legal_evidence/proclamation-2026-12-30-agoa',   # Rwanda
+  'D', '7910', '2027-01-01', 'resources/legal_evidence/proclamation-2026-12-30-agoa')   # South Africa
+
+drop_terminated_beneficiaries <- function(rows, calendar = here::here('config', 'revision_dates.csv')) {
+  dates <- readr::read_csv(calendar, col_types = readr::cols(.default = 'c'))
+  starts <- dates$effective_date[match(rows$revision, dates$revision)]
+  ended <- purrr::pmap_lgl(list(rows$symbol, rows$census_code, starts), function(symbol, code, start)
+    any(TERMINATED_BENEFICIARIES$symbol == symbol & TERMINATED_BENEFICIARIES$census_code == coalesce(code, '') &
+          TERMINATED_BENEFICIARIES$terminated_on <= start, na.rm = TRUE))
+  rows[!ended, ]
 }
 
 # INCREMENTAL emit -> resources/gn_program_countries.csv (same pattern as emit_gn3).

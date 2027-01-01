@@ -2,6 +2,7 @@
 # supply scope; the same revision's HTS heading supplies the rate expression.
 # Never use a global HTS8 list or choose a maximum to resolve legal conflicts.
 
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 if (!exists('.shipment_time', mode='function')) source(here::here('src/resolve_shipment_duties.R'))
 
 # The audited build window is stated once, in the build contract. Repeating its
@@ -13,8 +14,8 @@ if (!exists('.shipment_time', mode='function')) source(here::here('src/resolve_s
 }
 
 load_s301_revision_source <- function(revision_id, root = here::here(), download = TRUE) {
-  if (!grepl('^202[56]_(basic|rev_[0-9]+)$', revision_id))
-    stop('Section 301 source extraction requires an identified 2025/2026 revision')
+  if (!is_source_bound_revision(revision_id))
+    stop('Section 301 source extraction requires an identified revision, 2025 or later')
   pdf <- file.path(root, 'data/us_notes', paste0('chapter99_', revision_id, '.pdf'))
   hts <- file.path(root, 'data/hts_archives', paste0('hts_', revision_id, '.json'))
   if (!file.exists(pdf) && download) {

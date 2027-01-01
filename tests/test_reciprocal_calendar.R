@@ -12,7 +12,7 @@ script<-paste(
 status<-system2('python3',c('-c',shQuote(script),shQuote(path)))
 stopifnot(status==0L)
 x<-jsonlite::fromJSON(path,simplifyVector=FALSE);unlink(path)
-calendar<-load_revision_dates() %>% filter(grepl('^202[56]_',revision)) %>% arrange(effective_date)
+calendar<-load_revision_dates() %>% filter(is_source_bound_revision(revision)) %>% arrange(effective_date)
 # Take the horizon from the same policy params the build reads. Hardcoding it
 # pinned this test to the horizon of the day it was written, so registering
 # 2026_rev_22 (effective 2026-10-30) past the old 2026-10-22 bound made

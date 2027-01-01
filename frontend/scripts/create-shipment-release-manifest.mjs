@@ -15,7 +15,7 @@ const descriptor=async filename=>{
  const full=await fs.realpath(filename);if(!full.startsWith(base+path.sep))throw new Error('Artifact is outside manifest root: '+filename);
  return {path:path.relative(base,full),sha256:await shipmentFileHash(full)};
 };
-const requested=values.revisions.split(',');if(new Set(requested).size!==requested.length||requested.some(r=>!/^202[56]_(basic|rev_\d+)$/.test(r)))throw new Error('Identified, unique revision IDs required');
+const requested=values.revisions.split(',');if(new Set(requested).size!==requested.length||requested.some(r=>!/^20(2[5-9]|[3-9]\d)_(basic|rev_\d+)$/.test(r)))throw new Error('Identified, unique revision IDs required');
 let dataset,evidence;const revisions=[];
 for(const revision of requested) {
  const dir=path.resolve(values.normalized,revision),checked=await readShipmentBundleIndex(path.join(dir,'shipment_rules.json'));

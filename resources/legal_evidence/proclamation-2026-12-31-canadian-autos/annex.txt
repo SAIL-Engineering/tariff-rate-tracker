@@ -1,0 +1,79 @@
+                                             Annex
+Note: The tariff rate proscribed in clause (1) of this proclamation will apply to passenger
+vehicles, as defined by the enumerated provisions of the Harmonized Tariff Schedule of the
+United States (HTSUS) below. The tariff rate proscribed in clause (2) of this proclamation will
+apply to core automobile parts, as defined by the enumerated provisions of the HTSUS below.
+The product descriptions that are contained in this annex are provided for informational purposes
+only and are not intended to limit in any way the scope of the Section 232 actions on passenger
+vehicles and core automobile parts.
+   Passenger
+                                                    Description
+    Vehicles
+                  Spark-ignition engine vehicles, with cylinder capacity exceeding 1,000 cc
+ 8703.22.01       but not exceeding 1,500 cc
+                  Spark-ignition engine vehicles, with cylinder capacity exceeding 1,500 cc
+ 8703.23.01       but not exceeding 3,000 cc
+ 8703.24.01       Spark-ignition engine vehicles, with cylinder capacity exceeding 3,000 cc
+                  Compression-ignition (diesel) engine vehicles, with cylinder capacity not
+ 8703.31.01       exceeding 1,500 cc
+                  Compression-ignition (diesel) engine vehicles, with cylinder capacity
+ 8703.32.01       exceeding 1,500 cc but not exceeding 2,500 cc
+                  Compression-ignition (diesel) engine vehicles, with cylinder capacity
+ 8703.33.01       exceeding 2,500 cc
+ 8703.40.00       Spark-ignition hybrid electric vehicles, non-plug-in
+ 8703.50.00       Compression-ignition (diesel) hybrid electric vehicles, non-plug-in
+ 8703.60.00       Spark-ignition hybrid electric vehicles, plug-in
+ 8703.70.00       Compression-ignition (diesel) hybrid electric vehicles, plug-in
+ 8703.80.00       Vehicles propelled solely by electric motors
+ 8703.90.01       Other motor vehicles principally designed for passenger transport
+
+
+     Core
+  Automobile                                        Description
+    Parts
+                  Spark-ignition reciprocating piston engines for propulsion of vehicles of
+ 8407.31.00       chapter 87, with cylinder capacity not exceeding 50 cc
+                  Spark-ignition reciprocating piston engines for propulsion of vehicles of
+ 8407.32          chapter 87, with cylinder capacity exceeding 50 cc but not exceeding 250 cc
+                  Spark-ignition reciprocating piston engines for propulsion of vehicles of
+                  chapter 87, with cylinder capacity exceeding 250 cc but not exceeding 1,000
+ 8407.33          cc
+                  Spark-ignition reciprocating piston engines for propulsion of vehicles of
+ 8407.34          chapter 87, with cylinder capacity exceeding 1,000 cc
+                  Compression-ignition internal combustion piston engines for installation in
+                  vehicles of subheadings 8701.21–8701.24 or 8701.29, or headings 8702–
+ 8408.20.20       8704
+
+                                                1
+8507.60        Lithium-ion batteries
+8706.00.03     Engine-fitted chassis for motor vehicles of subheading 8704.21 or 8704.31
+               Engine-fitted chassis for motor vehicles of subheadings 8701.21–8701.24 or
+               8701.29, or heading 8702 or 8704, excluding vehicles of subheadings
+8706.00.05     8704.21 and 8704.31
+8706.00.15     Engine-fitted chassis for motor vehicles of heading 8703
+8706.00.25     Engine-fitted chassis for motor vehicles of heading 8705
+8707.10        Motor vehicle bodies (including cabs) for vehicles of heading 8703
+               Motor vehicle bodies (including cabs) for vehicles of subheadings 8701.21–
+8707.90.5020   8701.24 or 8701.29
+8707.90.5040   Motor vehicle bodies (including cabs) for vehicles of heading 8702
+8707.90.5060   Motor vehicle bodies (including cabs) for vehicles of heading 8704
+8707.90.5080   Motor vehicle bodies (including cabs) for vehicles of heading 8705
+               Gear boxes for motor vehicles of subheadings 8701.21–8701.24 or 8701.29,
+8708.40.11     or headings 8702–8704
+               Drive axles with differential, with or without other transmission components,
+8708.50.51     and non-driving axles, for motor vehicles of heading 8703
+               Drive axles with differential, with or without other transmission components,
+               for motor vehicles other than those of heading 8703 and for tractors other
+8708.50.61     than road tractors
+               McPherson suspension struts for motor vehicles other than tractors suitable
+8708.80.13     for agricultural use
+               Suspension systems (including shock absorbers), other than McPherson
+8708.80.16     struts, for motor vehicles other than tractors suitable for agricultural use
+               Steering wheels, steering columns and steering boxes for motor vehicles
+8708.94.50     other than tractors suitable for agricultural use
+
+
+
+
+                                            2
+

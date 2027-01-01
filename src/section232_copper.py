@@ -11,6 +11,7 @@ import csv
 from functools import lru_cache
 import json
 from pathlib import Path
+from revision_ids import is_source_bound_revision
 import re
 import subprocess
 
@@ -146,7 +147,7 @@ def load_history():
 
 
 def extract(revision):
-    if not re.fullmatch(r'202[56]_(?:basic|rev_\d+)',revision):raise ValueError('Identified copper source revision required')
+    if not is_source_bound_revision(revision):raise ValueError('Identified copper source revision required')
     h=load_history();pdf=ROOT/f'data/us_notes/chapter99_{revision}.pdf';hts=ROOT/f'data/hts_archives/hts_{revision}.json'
     raw=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True);verify_revision_header(raw,revision)
     rows=json.loads(hts.read_bytes());headings=[r for r in rows if re.fullmatch(r'9903\.78\.\d{2}',r.get('htsno',''))]

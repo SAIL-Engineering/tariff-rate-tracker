@@ -1,7 +1,8 @@
 # Source census and links to emitted rules; never prices a shipment or grants
 # legal coverage. Full note text is normalized once and joined by note ID/hash.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 emit_chapter99_inventory <- function(revision,output_dir,fragment_files=character(),root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision)) stop('Identified inventory revision required')
+  if(!is_source_bound_revision(revision)) stop('Identified inventory revision required')
   pdf<-file.path(root,'data/us_notes',paste0('chapter99_',revision,'.pdf'))
   hts<-file.path(root,'data/hts_archives',paste0('hts_',revision,'.json'))
   tmp<-tempfile(fileext='.json');on.exit(unlink(tmp),add=TRUE)

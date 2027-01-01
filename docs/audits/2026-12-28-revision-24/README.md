@@ -45,7 +45,8 @@ covered.
 | 2027-12-31 | Last day of the 15% tier of note 16 (Annex III) | 91 FR 34085 | the horizon ends that day |
 
 Not changes: AGOA and the Haiti preferences were extended to December 31, 2028 (Public Law 119-103, sections 2008 and
-2009). A refined copper duty from 2027 was only a recommendation (Proclamation 10962); no later proclamation imposes it.
+2009). A refined copper duty from 2027 was only a recommendation (Proclamation 10962); no later proclamation imposes it
+(superseded: one signed on December 30 does, see ../2026-12-31-2027-basic).
 
 Lapsing on December 31, 2026 and not modeled: the Israel (subchapter VIII), Colombia (XVIII) and Korea (XX) quota
 provisions of Chapter 99, and the additional Argentine beef quota (9903.54.01). Special-rate text that points to them is

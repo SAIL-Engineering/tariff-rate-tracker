@@ -1,6 +1,7 @@
 # Normal-build shipment contract. Raw source extraction, executable interpretation
 # and aggregate calculations have separate inputs. Never consume an economic rate
 # or modeled share when constructing a shipment rule.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 source(here::here('src/compile_shipment_rules.R'))
 source(here::here('src/shipment_duty_expression.R'))
 source(here::here('src/ftz_valuation.R'))
@@ -9,7 +10,7 @@ if(!exists('.shipment_base_hot',inherits=FALSE)).shipment_base_hot <- new.env(pa
 .shipment_source_signature <- function(x) digest::digest(.shipment_canonical(x),algo='sha256')
 
 load_shipment_base_source <- function(revision_id,root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id)) stop('Identified 2025/2026 source revision required')
+  if(!is_source_bound_revision(revision_id)) stop('Identified (2025 or later) source revision required')
   release <- sub('_rev_','HTSRev',sub('_basic','HTSBasic',revision_id))
   hts <- file.path(root,'data/hts_archives',paste0('hts_',revision_id,'.json'))
   gn3 <- file.path(root,'data/cache/general_notes',paste0('GN3_',release,'.pdf'))

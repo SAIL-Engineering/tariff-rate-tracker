@@ -1,6 +1,7 @@
 # Original copper action and valuation are independent of modeled metal shares.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 compile_s232_copper_fragment <- function(revision,products,root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision))stop('Identified copper source revision required')
+  if(!is_source_bound_revision(revision))stop('Identified copper source revision required')
   input<-tempfile(fileext='.json');output<-tempfile(fileext='.json')
   on.exit(unlink(c(input,output)),add=TRUE)
   jsonlite::write_json(list(revision=revision,products=as.list(sort(unique(as.character(products))))),input,auto_unbox=TRUE,null='null')

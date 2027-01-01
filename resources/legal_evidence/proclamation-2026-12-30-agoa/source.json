@@ -1,0 +1,13 @@
+{
+  "document": "proclamation-2026-12-30-agoa",
+  "signed": "2026-12-30",
+  "url": "https://www.whitehouse.gov/presidential-actions/2026/12/to-take-certain-actions-under-the-african-growth-and-opportunity-act-and-for-other-purposes/",
+  "retrieved": "2026-12-31",
+  "federal_register_document": null,
+  "note": "White House text; not yet in the Federal Register when retrieved.",
+  "files": {
+    "proclamation.txt": "339e14675bd238ab33ef71919882e14de804537a302e4d6a42e38500fcf170f4",
+    "annex.txt": "b4261dfadae16c5e9664b311a1c004f54860b13a970897d8cd2450d16300ce9c"
+  },
+  "annex_pdf_sha256": "69999983e47c22c851955957ca08a8db3895203e69b5d0296d67beb19713db34"
+}

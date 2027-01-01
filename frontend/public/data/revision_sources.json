@@ -3109,6 +3109,28 @@
       ],
       "commentary": "Identified from the USITC Change Record for 2026 Revision 24 (dated December 7, 2026) and from both notices. The Rev 23 to Rev 24 JSON row diff is the fourteen new headings, the text of 9903.05.90 and three chapter 98 parent lines (errata); no base rate changes. policy_effective_date is 2026-12-04, the date every duty item in the change record carries, three days before the release (as Revision 13's is 2026-07-24). Audit: docs/audits/2026-12-28-revision-24.",
       "needs_review": false
+    },
+    "2027_basic": {
+      "effective_date": "2027-01-01",
+      "policy_effective_date": "2027-01-01",
+      "policy_family": null,
+      "usitc_archive_url": "https://www.usitc.gov/harmonized_tariff_information/hts/archive/list",
+      "sources": [
+        {
+          "title": "Notice of Implementation of Action: Nicaragua's Acts, Policies, and Practices Related to Labor Rights, Human Rights and Fundamental Freedoms, and the Rule of Law",
+          "citation": "90 Fed. Reg. 60850",
+          "url": "https://www.federalregister.gov/documents/2025/12/29/2025-23892/notice-of-implementation-of-action-nicaraguas-acts-policies-and-practices-related-to-labor-rights",
+          "url_type": "fr_document"
+        },
+        {
+          "title": "Changes approved by the Committee for Statistical Annotation of Tariff Schedules under section 484(f), Tariff Act of 1930",
+          "citation": "484(f)",
+          "url": "https://www.usitc.gov/harmonized_tariff_information/484_f_committee",
+          "url_type": "web"
+        }
+      ],
+      "commentary": "Identified from the USITC change record for the 2027 Basic Edition (entries marked edition 2027) and a row diff against Revision 24. USITC's releaseStartDate is 12/31/2026; its target and every 2027 duty entry are January 1, 2027, which is used here. Audit: docs/audits/2026-12-31-2027-basic.",
+      "needs_review": false
     }
   }
 }

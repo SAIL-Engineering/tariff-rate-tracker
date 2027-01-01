@@ -34,6 +34,7 @@
 #
 # =============================================================================
 
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 library(tidyverse)
 
 # NOTE: classify_authority(), apply_stacking_rules(), enforce_rate_schema(),
@@ -808,7 +809,7 @@ calculate_rates_for_revision <- function(
 
   s232_legacy_source <- NULL
   s232_legacy_memberships <- NULL
-  if(grepl('^202[56]_',revision_id) && as.Date(effective_date)>=as.Date('2025-01-01') &&
+  if(is_source_bound_revision(revision_id) && as.Date(effective_date)>=as.Date('2025-01-01') &&
      as.Date(effective_date)<as.Date('2026-04-06')) {
     source(here('src','section232_legacy.R'))
     s232_legacy_source <- load_s232_legacy_source(revision_id)
@@ -905,7 +906,7 @@ calculate_rates_for_revision <- function(
   reciprocal_scope_source <- NULL
   reciprocal_scope_matches <- data.frame()
   ieepa_exempt_tbl <- data.frame(hts10=character(),source=character())
-  if(grepl('^202[56]_',revision_id)) {
+  if(is_source_bound_revision(revision_id)) {
     if(!exists('load_reciprocal_scope',mode='function')) source(here('src','ieepa_reciprocal_revision.R'))
     reciprocal_scope_source <- load_reciprocal_scope(revision_id)
     reciprocal_scope_matches <- reciprocal_scope_decisions(reciprocal_scope_source,products$hts10,effective_date,daily_model=TRUE)
@@ -1331,6 +1332,9 @@ calculate_rates_for_revision <- function(
   mhd_products <- character(0)
   semi_products <- character(0)
   polysilicon_products <- character(0)
+  # Raw-material programs on full value (refined copper, anthracite coal).
+  material_products <- character(0)
+  anthracite_products <- character(0)
 
   if (s232_rates$has_232) {
     # --- Identify covered products by prefix matching ---
@@ -1369,8 +1373,15 @@ calculate_rates_for_revision <- function(
         mhd_parts        = s232_rates$mhd_rate > 0,
         buses            = s232_rates$mhd_rate > 0,
         semiconductors   = s232_rates$semi_rate > 0,
-        polysilicon      = '9903.45.40' %in% ch99_data$ch99_code
+        polysilicon      = '9903.45.40' %in% ch99_data$ch99_code,
+        refined_copper   = '9903.82.27' %in% ch99_data$ch99_code,
+        anthracite_coal  = '9903.82.65' %in% ch99_data$ch99_code
       )
+      # A program with its own start date is off before it, whatever the schedule prints.
+      for (nm in names(s232_headings)) {
+        starts <- s232_headings[[nm]]$effective_date
+        if (!is.null(starts) && as.Date(effective_date) < as.Date(starts)) heading_gates[[nm]] <- FALSE
+      }
 
       for (tariff_name in names(s232_headings)) {
         # Check if this heading's Ch99 program is active in this revision
@@ -1396,7 +1407,12 @@ calculate_rates_for_revision <- function(
           usmca_exempt = cfg$usmca_exempt %||% FALSE
         )
 
-        if (grepl('auto|passenger|light_truck|auto_parts', tariff_name, ignore.case = TRUE)) {
+        # Before the name match below: refined copper owes its rate on full value,
+        # and the `copper` program's articles on their copper content.
+        if (tariff_name %in% c('refined_copper', 'anthracite_coal')) {
+          material_products <- c(material_products, matched)
+          if (tariff_name == 'anthracite_coal') anthracite_products <- matched
+        } else if (grepl('auto|passenger|light_truck|auto_parts', tariff_name, ignore.case = TRUE)) {
           auto_products <- c(auto_products, matched)
         } else if (grepl('copper', tariff_name, ignore.case = TRUE)) {
           copper_products <- c(copper_products, matched)
@@ -2012,11 +2028,13 @@ calculate_rates_for_revision <- function(
   # replace 9903.45.40 for polysilicon the same way.
   heading_deals <- bind_rows(
     s232_rates$wood_deal_rates %>% mutate(program = 'wood_deal'),
-    s232_rates$polysilicon_deal_rates %>% mutate(program = 'polysilicon_deal'))
+    s232_rates$polysilicon_deal_rates %>% mutate(program = 'polysilicon_deal'),
+    s232_rates$anthracite_deal_rates %>% mutate(program = 'anthracite_deal'))
   if (nrow(heading_deals) > 0) {
     for (code in unique(heading_deals$ch99_code)) {
       deal <- heading_deals %>% filter(ch99_code == code)
-      deal_products <- if (deal$program[1] == 'wood_deal') wood_furn_products else polysilicon_products
+      deal_products <- switch(deal$program[1], wood_deal = wood_furn_products,
+        polysilicon_deal = polysilicon_products, anthracite_deal = anthracite_products)
       if (length(deal_products) == 0) next
       census_codes <- intersect(deal$country, countries)
       if (length(census_codes) == 0) next
@@ -2244,7 +2262,7 @@ calculate_rates_for_revision <- function(
       # not be zeroed by the annex_2 catch-all).
       heading_program_products <- unique(c(auto_products, mhd_products,
                                            wood_products, semi_products,
-                                           polysilicon_products))
+                                           polysilicon_products, material_products))
       rates <- rates %>%
         mutate(rate_232 = case_when(
           hts10 %in% heading_program_products ~ rate_232,
@@ -2535,7 +2553,7 @@ calculate_rates_for_revision <- function(
   # audited 2025-2026 horizon. Missing or conflicting extraction stops a build.
   s301_source <- NULL
   s301_source_matches <- NULL
-  if (grepl('^202[56]_', revision_id)) {
+  if (is_source_bound_revision(revision_id)) {
     source(here('src','section301_revision.R'))
     s301_source <- load_s301_revision_source(revision_id)
     s301_exclusions <- s301_exclusion_candidates(s301_source,products$hts10,
@@ -2748,7 +2766,7 @@ calculate_rates_for_revision <- function(
 
     # Identified production revisions use their full note, including exact
     # statistical suffixes. Legacy fixtures retain the explicit local source.
-    if(grepl('^202[56]_',revision_id)) {
+    if(is_source_bound_revision(revision_id)) {
       s122_source <- load_s122_revision_source(revision_id)
       if(!identical(as.numeric(s122_source$rate),as.numeric(s122_rate)))
         stop('Section 122 PDF/heading rate mismatch')
@@ -3152,26 +3170,12 @@ calculate_rates_for_revision <- function(
       ) %>%
       mutate(usmca_eligible = coalesce(usmca_eligible, FALSE))
 
-    # Refresh s232_usmca_eligible for annex-classified products (April 2026
-    # proclamation). Step 4 set this flag from the pre-annex heading configs
-    # (autos_passenger, autos_light_trucks, mhd_vehicles, auto_parts,
-    # mhd_parts). Step 5c's annex restructuring pulls in additional products
-    # outside those headings — without this refresh, an annex_1b product
-    # that's S/S+ in the HTS special field but absent from the pre-annex
-    # heading lists keeps s232_usmca_eligible = FALSE and gets the full
-    # annex rate from CA/MX. Steel/aluminum chapters (72/73/76) are excluded
-    # by design — they have no legal USMCA carve-out at any point. annex_2
-    # zeros rate_232 entirely so eligibility is moot there.
-    if ('s232_annex' %in% names(rates)) {
-      rates <- rates %>%
-        mutate(s232_usmca_eligible = if_else(
-          coalesce(s232_annex %in% c('annex_1a', 'annex_1b', 'annex_3'), FALSE) &
-            coalesce(usmca_eligible, FALSE) &
-            !(substr(hts10, 1, 2) %in% c(STEEL_CHAPTERS, ALUM_CHAPTERS)),
-          TRUE,
-          coalesce(s232_usmca_eligible, FALSE)
-        ))
-    }
+    # The metals duties give USMCA goods no relief: U.S. note 16(b) collects
+    # 9903.82.02-.27 "in addition to any special rate of duty". So
+    # s232_usmca_eligible stays as step 4 set it, from the heading programs that do
+    # relieve USMCA goods (vehicles and their parts). Mobile industrial equipment
+    # may deduct U.S. content up to 40% (note 16(j), 9903.82.20/.21): a fact of the
+    # entry, so the row states the duty without it.
 
     if (!is.null(usmca_product_shares) && nrow(usmca_product_shares) > 0) {
       # Census SPI shares: apply to all CA/MX products.
@@ -3272,6 +3276,14 @@ calculate_rates_for_revision <- function(
   # any non-CA/MX row must be FALSE regardless of the HTS special field.
   rates <- rates %>%
     mutate(usmca_eligible = usmca_eligible & country %in% c(CTY_CANADA, CTY_MEXICO))
+
+  # Annex III owes 15% in total, column 1 included (9903.82.10). USMCA lowers the
+  # column 1 part and not the total, so the metals part rises by the same amount.
+  if (exists('heading_program_products', inherits = FALSE) && 'floor_rate_232' %in% names(rates)) {
+    .usmca_annex3 <- rates$country %in% c(CTY_CANADA, CTY_MEXICO) & rates$s232_annex %in% 'annex_3' &
+      !(rates$hts10 %in% heading_program_products) & !is.na(rates$floor_rate_232)
+    rates$rate_232[.usmca_annex3] <- pmax(0, rates$floor_rate_232[.usmca_annex3] - rates$base_rate[.usmca_annex3])
+  }
 
   # Clean up intermediate flag
   rates$s232_usmca_eligible <- NULL

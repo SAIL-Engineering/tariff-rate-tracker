@@ -1,0 +1,46 @@
+                                                  Annex
+A. Effective with respect to goods entered for consumption, or withdrawn from warehouse for
+   consumption, on or after 12:01 a.m. eastern time on January 1, 2027, subchapter III of
+   chapter 99 of the Harmonized Tariff Schedule of the United States (HTSUS) is modified as
+   follows:
+
+  1.   Subdivision (b) of U.S. note 16 is modified by deleting “9903.82.02–9903.82.26” and by
+       inserting “9903.82.02–9903.82.27” in lieu thereof.
+
+  2.   The following new headings are inserted in numerical sequence, with the material in each
+       new heading inserted in the columns of the HTSUS labeled “Heading/Subheading”,
+       “Article Description”, “Rates of Duty 1-General”, “Rates of Duty 1-Special” and “Rates
+       of Duty 2”, respectively:
+
+   Heading /       Article Description                              Rates of Duty
+   Subheading                                                       1                      2
+                                                   General           Special
+   “9903.82.27     Refined copper
+                   provided for in
+                   subheadings                                                        The duty
+                                                   The duty         The duty
+                   7403.11.00, 7403.12.00,                                            provided in
+                                                   provided in      provided in the
+                   7403.13.00 and                                                     the
+                                                   the applicable   applicable
+                   7403.19.00 and copper                                              applicable
+                                                   subheading +     subheading +
+                   alloys provided for in                                             subheading
+                                                   15%              15%
+                   subheadings                                                        + 15%”
+                   7403.21.00, 7403.22.00
+                   and 7403.29.01..............
+
+
+  3.   Subdivision (f) of U.S. note 52 is modified in subdivision (1) by deleting “9903.82.04–
+       9903.82.26” and by inserting “9903.82.04–9903.82.27” in lieu thereof.
+
+B. Effective with respect to goods entered for consumption, or withdrawn from warehouse for
+   consumption, on or after 12:01 a.m. eastern time on January 1, 2028, subchapter III of
+   chapter 99 of the Harmonized Tariff Schedule of the United States (HTSUS) is modified as
+   follows:
+
+  1.   The “Rates of Duty 1-General”, “Rates of Duty 1-Special” and “Rates of Duty 2”
+       columns of heading 9903.82.27 are modified by deleting “15%” and by inserting “30%”
+       in lieu thereof.
+

@@ -1,0 +1,58 @@
+                                                   Annex
+
+A. Effective with respect to goods entered for consumption, or withdrawn from warehouse for
+   consumption, on or after 12:01 a.m. eastern time on January 11, 2027, subchapter III of
+   chapter 99 of the Harmonized Tariff Schedule of the United States (HTSUS) is modified as
+   follows:
+
+  1.    The following new U.S. note 54 is inserted in numerical order:
+
+  “54. Headings 9903.82.65–9903.82.67 provide the ordinary customs duty treatment of
+  anthracite coal, provided for in subheading 2701.11.00.
+
+  For products provided for in headings 9903.82.65 and 9903.82.67 that are eligible for special
+  tariff treatment under any of the free trade agreements or preference programs listed in
+  general note 3(c)(i) to the tariff schedule, the duties provided in these headings shall be
+  collected in addition to any special rate of duty otherwise applicable under the appropriate
+  tariff subheading. Goods for which entry is claimed under a provision of chapter 98 to the
+  HTSUS and that are subject to the additional duties prescribed herein shall be eligible for and
+  subject to the terms of such provision and applicable U.S. Customs and Border Protection
+  (CBP) regulations. Except as otherwise provided in this note, no claim for entry or for any
+  duty exemption or reduction shall be allowed under a provision of chapter 99 of the HTSUS
+  that may set forth a lower rate of duty or provide duty-free treatment, taking into account
+  information supplied by CBP. All antidumping, countervailing or other duties and charges
+  applicable to such goods shall continue to be imposed.
+
+  For products provided for in heading 9903.82.67, the sum of the applicable column 1 rate of
+  duty and the additional ad valorem rate of duty pursuant to heading 9903.82.67 is 15 percent.”
+
+  2.    The following new headings are inserted in numerical sequence, with the material in each
+        new heading inserted into the columns of the HTSUS labeled “Heading/Subheading”,
+        “Article Description”, “Rates of Duty 1-General”, “Rates of Duty 1-Special” and “Rates
+        of Duty 2”, respectively:
+
+                                                                                      Rates of Duty
+        Heading/                                                                  1                         2
+                              Article Description
+       Subheading
+                                                                    General              Special
+ “9903.82.65           Except as provided for in                 The duty             The duty         The duty
+                       headings 9903.82.66 and                   provided in          provided in      provided in
+                       9903.82.67, anthracite coal               the applicable       the applicable   the
+                       (provided for in subheading               subheading +         subheading +     applicable
+                                                                 100%                 100%             subheading +
+                       2701.11.00)............................
+                                                                                                       100%
+9903.82.66   Anthracite coal (provided for         The duty         The duty       No change
+             in subheading 2701.11.00)             provided in      provided in
+             that is the product of the            the applicable   the applicable
+             United Kingdom ....................   subheading       subheading
+                                                   +10%             +10%
+9903.82.67   Anthracite coal (provided for         15%              15%            No change”.
+             in subheading 2701.11.00)
+             that is the product of a
+             European Union (EU)
+             member country, Japan,
+             Liechtenstein, South Korea,
+             Switzerland or Taiwan
+

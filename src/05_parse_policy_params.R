@@ -12,6 +12,7 @@
 #
 # =============================================================================
 
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 library(tidyverse)
 library(jsonlite)
 source(here::here("src","ieepa_actions.R"))
@@ -474,7 +475,7 @@ extract_ieepa_rates <- function(hts_raw, country_lookup, effective_date = NULL) 
 #'   energy/minerals, potash). The general entry is identified by "Except for
 #'   products described in" language in the description.
 extract_ieepa_fentanyl_rates <- function(hts_raw, country_lookup, effective_date = NULL, revision_id = NULL) {
-  if(!is.null(revision_id) && grepl('^202[56]_',revision_id)) {
+  if(!is.null(revision_id) && is_source_bound_revision(revision_id)) {
     evidence <- load_ieepa_emergency_source(revision_id)
     # Reject mismatched in-memory JSON, not just mismatched source filenames.
     archived <- read_hts_archive(evidence$sources[[2]]$path)
@@ -971,6 +972,13 @@ extract_section232_rates <- function(ch99_data,effective_date=NULL) {
     transmute(country = as.character(country), rate, ch99_code,
               rate_type = if_else(grepl('\\+', general_raw), 'surcharge', 'floor'))
 
+  # --- Anthracite agreement headings (9903.82.66, .67; U.S. note 54) ---
+  anthracite_deal_rates <- ch99_data %>%
+    filter(ch99_code %in% c('9903.82.66', '9903.82.67'), country_type == 'specific', !is.na(rate)) %>%
+    tidyr::unnest_longer(countries, values_to = 'country') %>%
+    transmute(country = as.character(country), rate, ch99_code,
+              rate_type = if_else(grepl('\\+', general_raw), 'surcharge', 'floor'))
+
   # --- MHD vehicles (9903.74) ---
   s232_mhd <- ch99_data %>%
     filter(grepl('^9903\\.74', ch99_code), !is.na(rate))
@@ -1044,6 +1052,7 @@ extract_section232_rates <- function(ch99_data,effective_date=NULL) {
     auto_deal_rates = auto_deal_rates,
     wood_deal_rates = wood_deal_rates,
     polysilicon_deal_rates = polysilicon_deal_rates,
+    anthracite_deal_rates = anthracite_deal_rates,
     steel_country_overrides = steel_country_overrides,
     aluminum_country_overrides = aluminum_country_overrides,
     # Forward Chapter 99 provenance: which heading supplied each rate above.

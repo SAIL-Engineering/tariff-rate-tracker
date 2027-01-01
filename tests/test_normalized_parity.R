@@ -113,7 +113,7 @@ REQUIRED_LAYERS <- c(
 for (rd in revision_dirs) {
   rev_id <- basename(rd)
   layers <- REQUIRED_LAYERS
-  if(grepl('^202[56]_',rev_id)) {
+  if(is_source_bound_revision(rev_id)) {
     layers <- c(layers,'section301_scope_decisions.parquet','section232_scope_decisions.parquet', 'ieepa_action_decisions.parquet','claim_effects.parquet','ieepa_reciprocal_scope_decisions.parquet','chapter99_provisions.parquet','chapter99_notes.parquet')
     for(file in c('section301_source.json','section301_rules.json','ieepa_reciprocal_source.json','ieepa_reciprocal_scope_evidence.json','ieepa_reciprocal_initial_rules.json','section232_copper_rules.json','section232_mhd_parts_rules.json','section232_mhd_vehicles_rules.json','chapter99_inventory_sources.json')) {
       if(!file.exists(file.path(rd,file))) {

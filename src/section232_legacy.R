@@ -1,7 +1,8 @@
 # Historical metal notes feed both the model's candidate inventory and the
 # independent shipment interpreter. Model shares never enter the latter.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 load_s232_legacy_source <- function(revision_id,root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id)) stop('Identified revision required')
+  if(!is_source_bound_revision(revision_id)) stop('Identified revision required')
   pdf<-file.path(root,'data/us_notes',paste0('chapter99_',revision_id,'.pdf'))
   hts<-file.path(root,'data/hts_archives',paste0('hts_',revision_id,'.json'))
   script<-file.path(root,'src/section232_legacy_sources.py')

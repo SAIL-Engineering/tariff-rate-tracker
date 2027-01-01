@@ -1,0 +1,38 @@
+[
+  {
+    "htsno": "9903.82.27",
+    "description": "Refined copper provided for in subheadings 7403.11.00, 7403.12.00, 7403.13.00 and 7403.19.00 and copper alloys provided for in subheadings 7403.21.00, 7403.22.00 and 7403.29.01",
+    "general": "The duty provided in the applicable subheading + 15%",
+    "special": "The duty provided in the applicable subheading + 15%",
+    "other": "The duty provided in the applicable subheading + 15%",
+    "first_revision": "2027_basic",
+    "source": "resources/legal_evidence/proclamation-2026-12-30-refined-copper"
+  },
+  {
+    "htsno": "9903.82.65",
+    "description": "Except as provided for in headings 9903.82.66 and 9903.82.67, anthracite coal (provided for in subheading 2701.11.00)",
+    "general": "The duty provided in the applicable subheading + 100%",
+    "special": "The duty provided in the applicable subheading + 100%",
+    "other": "The duty provided in the applicable subheading + 100%",
+    "first_revision": "2027_basic",
+    "source": "resources/legal_evidence/proclamation-2026-12-21-anthracite-coal"
+  },
+  {
+    "htsno": "9903.82.66",
+    "description": "Anthracite coal (provided for in subheading 2701.11.00) that is the product of the United Kingdom",
+    "general": "The duty provided in the applicable subheading + 10%",
+    "special": "The duty provided in the applicable subheading + 10%",
+    "other": "No change",
+    "first_revision": "2027_basic",
+    "source": "resources/legal_evidence/proclamation-2026-12-21-anthracite-coal"
+  },
+  {
+    "htsno": "9903.82.67",
+    "description": "Anthracite coal (provided for in subheading 2701.11.00) that is the product of a European Union (EU) member country, Japan, Liechtenstein, South Korea, Switzerland or Taiwan",
+    "general": "15%",
+    "special": "15%",
+    "other": "No change",
+    "first_revision": "2027_basic",
+    "source": "resources/legal_evidence/proclamation-2026-12-21-anthracite-coal"
+  }
+]

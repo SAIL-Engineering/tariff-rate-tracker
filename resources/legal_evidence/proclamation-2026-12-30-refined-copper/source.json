@@ -1,0 +1,13 @@
+{
+  "document": "proclamation-2026-12-30-refined-copper",
+  "signed": "2026-12-30",
+  "url": "https://www.whitehouse.gov/presidential-actions/2026/12/further-strengthening-actions-taken-to-adjust-imports-of-copper-into-the-united-states/",
+  "retrieved": "2026-12-31",
+  "federal_register_document": null,
+  "note": "White House text; not yet in the Federal Register when retrieved.",
+  "files": {
+    "proclamation.txt": "2d6a19435424f790a87ec4aef3c3044abe1e76b8207446eb04312b828e7b52e2",
+    "annex.txt": "0ae431928b2cf51bdd5779b3971b487df59c0577dc335db3a7d74ac9ab147674"
+  },
+  "annex_pdf_sha256": "403421f8c4ee170c2cea1ec1d78a7c26827c5269a7c7a7ac88f23f0455544eed"
+}

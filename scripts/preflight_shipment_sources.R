@@ -6,7 +6,7 @@ args <- commandArgs(trailingOnly=TRUE)
 target <- sub('^--output=','',args[grepl('^--output=',args)])
 if(length(target)!=1L)stop('Usage: Rscript scripts/preflight_shipment_sources.R --output=/path/report.json')
 calendar <- read.csv('config/revision_dates.csv',colClasses='character')
-revisions <- calendar$revision[grepl('^202[56]_',calendar$revision)]
+revisions <- calendar$revision[is_source_bound_revision(calendar$revision)]
 reports <- lapply(revisions,function(revision) {
   message('Checking primary shipment sources: ',revision)
   tryCatch({

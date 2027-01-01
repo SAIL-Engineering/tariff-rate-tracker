@@ -15,7 +15,7 @@ option <- function(key,default=NULL) {
 }
 revisions <- strsplit(option('revisions',''),',',fixed=TRUE)[[1]]
 calendar <- load_revision_dates(use_policy_dates=TRUE)
-if(!length(revisions)||any(!revisions %in% calendar$revision)||any(!grepl('^202[56]_',revisions)))stop('Select identified 2025/2026 revisions with --revisions=')
+if(!length(revisions)||any(!revisions %in% calendar$revision)||any(!is_source_bound_revision(revisions)))stop('Select identified revisions, 2025 or later, with --revisions=')
 output <- option('output');if(is.null(output)||file.exists(output))stop('Provide a new --output= directory')
 # Require an existing parent, so canonicalization also resolves symlinks/.. .
 output <- file.path(normalizePath(dirname(output),mustWork=TRUE),basename(output))

@@ -1,7 +1,8 @@
 # Independent aircraft-agreement history. Original sources determine liability;
 # an IEEPA collection window does not terminate a Section232 concession.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 compile_s232_civil_aircraft_fragment <- function(revision_id,products,root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id))stop('Identified aircraft source revision required')
+  if(!is_source_bound_revision(revision_id))stop('Identified aircraft source revision required')
   paths<-replicate(3,tempfile(fileext='.json'));on.exit(unlink(paths),add=TRUE)
   script<-file.path(root,'src/section232_civil_aircraft.py')
   status<-system2('python3',c(shQuote(script),'--history',shQuote(paths[1])))

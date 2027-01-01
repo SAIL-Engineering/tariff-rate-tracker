@@ -693,7 +693,7 @@ run_test('all policy_params heading names have matching gates', {
   heading_gates <- c('autos_passenger', 'autos_light_trucks', 'auto_parts',
                      'copper', 'softwood', 'wood_furniture', 'kitchen_cabinets',
                      'mhd_vehicles', 'mhd_parts', 'buses', 'semiconductors',
-                     'polysilicon')
+                     'polysilicon', 'refined_copper', 'anthracite_coal')
 
   config_names <- names(s232_headings)
   missing_gates <- config_names[!config_names %in% heading_gates]
@@ -713,7 +713,7 @@ run_test('autos_light_trucks key exists in heading_gates (not autos_light)', {
   heading_gates <- c('autos_passenger', 'autos_light_trucks', 'auto_parts',
                      'copper', 'softwood', 'wood_furniture', 'kitchen_cabinets',
                      'mhd_vehicles', 'mhd_parts', 'buses', 'semiconductors',
-                     'polysilicon')
+                     'polysilicon', 'refined_copper', 'anthracite_coal')
   stopifnot('autos_light_trucks' %in% heading_gates)
   stopifnot(!'autos_light' %in% heading_gates)
 })

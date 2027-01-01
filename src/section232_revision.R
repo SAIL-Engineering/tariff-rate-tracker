@@ -2,8 +2,9 @@
 # still requires the note's material, weight, origin, use and claim predicates.
 # This file never turns membership or model shares into statutory eligibility.
 
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 load_s232_note16_source <- function(revision_id, root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id)) stop('Identified 2025/2026 revision required')
+  if(!is_source_bound_revision(revision_id)) stop('Identified (2025 or later) revision required')
   pdf <- file.path(root,'data/us_notes',paste0('chapter99_',revision_id,'.pdf'))
   hts <- file.path(root,'data/hts_archives',paste0('hts_',revision_id,'.json'))
   if(!file.exists(pdf) || !file.exists(hts)) stop('Missing revision-bound note 16 source: ',revision_id)
@@ -30,6 +31,22 @@ load_s232_note16_source <- function(revision_id, root=here::here()) {
   x
 }
 
+# The note keeps naming a statistical number after the 484(f) committee has split
+# it: the 2027 note still lists 7616.99.5190, which is now .5155 and .5191. A
+# number that left the schedule stands for the numbers its goods moved to. A
+# number still in the schedule never does.
+carry_statistical_transfers <- function(code,products,
+    transfers=read.csv(here::here('resources/hts_statistical_transfers.csv'),colClasses='character')) {
+  found <- character();open <- code;seen <- character()
+  while(length(open)) {
+    seen <- c(seen,open)
+    moved <- transfers$new_hts10[transfers$old_hts10 %in% open]
+    found <- c(found,intersect(moved,products))
+    open <- setdiff(moved,c(products,seen))
+  }
+  sort(unique(found))
+}
+
 s232_note16_matches <- function(extraction,products) {
   products <- sort(unique(as.character(products)))
   if(any(!grepl('^[0-9]{10}$',products))) stop('Invalid note 16 HTS10')
@@ -39,6 +56,7 @@ s232_note16_matches <- function(extraction,products) {
   for(s in extraction$lists) for(code in unlist(s$includes)) {
     if(!nchar(code) %in% c(4L,6L,8L,10L)) stop('Invalid note 16 scope grain')
     hit <- index[[as.character(nchar(code))]][[code]]
+    if(!length(hit) && nchar(code)==10L) hit <- carry_statistical_transfers(code,products)
     if(!length(hit)) next
     rows[[length(rows)+1L]] <- data.frame(hts10=hit,scope_code=code,scope_grain=as.integer(nchar(code)),
       list_id=s$id,metal=s$metal,derivative=s$derivative,source_locator=s$locator,

@@ -61,18 +61,18 @@ def test_a_page_saved_in_place_of_an_export_stops_the_rollout_and_stays_on_disk(
 
 
 def test_the_notes_builder_lists_every_file_with_its_address(repo, capsys):
-    out = repo / "data" / "hts_notes" / "2027_basic"
+    out = repo / "data" / "hts_notes" / "2031_basic"
     out.mkdir(parents=True)
     (out / "chapter_01.pdf").write_bytes(b"%PDF-1.7 ...")
     (out / "chapter_02.pdf").write_bytes(b"<html>")
-    assert notes.main(["--revision", "2027_basic", "--out-dir", str(out), "--list-sources"]) == 0
+    assert notes.main(["--revision", "2031_basic", "--out-dir", str(out), "--list-sources"]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
     files = [line for line in lines if "https://" in line]
     assert len(files) == 99                              # the GRIs, chapters 1-98 without 77, and Chapter 99
     assert not any("chapter_77" in line for line in files)
     assert sum(line.startswith("placed ") for line in files) == 1
     assert next(l for l in files if "chapter_02.pdf" in l).startswith("not a PDF ")
-    assert any(line.startswith("missing ") and "gri.pdf" in line and "release=2027HTSBasic&filename=General+Rules+of+Interpretation" in line
+    assert any(line.startswith("missing ") and "gri.pdf" in line and "release=2031HTSBasic&filename=General+Rules+of+Interpretation" in line
                for line in files)
-    assert any("chapter99_2027_basic.pdf" in line and line.endswith("filename=Chapter+99") for line in files)
+    assert any("chapter99_2031_basic.pdf" in line and line.endswith("filename=Chapter+99") for line in files)
     assert "98 of 99 still to place" in lines[-1]

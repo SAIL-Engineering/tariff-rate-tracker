@@ -32,6 +32,7 @@
 # makes each layer's provenance explicit.
 # =============================================================================
 
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 suppressPackageStartupMessages({
   library(tidyverse)
   library(arrow)
@@ -338,7 +339,7 @@ emit_authority_country_rates <- function(ieepa_rates, fentanyl_rates, s232_rates
         country=if_else(country_scope=='all',NA_character_,country_scope),ch99_code,
         statutory_rate=rate,rate_type='surcharge',phase=NA_character_,valid_from=vf,valid_until=vu)
     rows[['s301']] <- sr
-  } else if (grepl('^202[56]_', revision_id)) {
+  } else if (is_source_bound_revision(revision_id)) {
     stop('Missing revision-specific Section 301 extraction in normalized emitter')
   } else if (!is.null(pp) && !is.null(pp$SECTION_301_RATES) && !is.null(ch99_data)) {
     active_s301 <- pp$SECTION_301_RATES %>%
@@ -709,7 +710,7 @@ emit_authority_product_applicability <- function(products, ch99_data,
         ch99_code,statutory_rate=NA_real_,modeled_scope_rate=rate,modeled_scope_share=1,
         scope_status='needs_inputs',rate_kind='ad_valorem_full',scaling_dimension='none',
         deriv_type=NA_character_,precedence=1L,usmca_exempt=FALSE,valid_from=vf,valid_until=vu)
-  } else if (grepl('^202[56]_',revision_id)) {
+  } else if (is_source_bound_revision(revision_id)) {
     stop('Missing revision-specific Section 301 extraction in normalized emitter')
   } else if (file.exists(s301_products_path) && !is.null(pp) &&
       !is.null(pp$SECTION_301_RATES) && !is.null(ch99_data)) {
@@ -1240,7 +1241,7 @@ emit_normalized_revision <- function(
   inventory_fragments <- character()
   executable_products <- products$hts10
   base_extraction <- NULL
-  if(grepl('^202[56]_',revision_id)) {
+  if(is_source_bound_revision(revision_id)) {
     source(here::here('src/shipment_build.R'))
     base_extraction <- load_shipment_base_source(revision_id)
     # Keep special Chapter98 rows in the economic inventory, but do not apply
@@ -1286,7 +1287,7 @@ emit_normalized_revision <- function(
   if(!exists('emergency_action_decisions',mode='function')) source(here::here('src/ieepa_fentanyl.R'))
   if(!exists('reciprocal_scope_decisions',mode='function')) source(here::here('src/ieepa_reciprocal_revision.R'))
   reciprocal <- denorm_state$reciprocal_scope_source
-  if(is.null(reciprocal) && grepl('^202[56]_',revision_id))
+  if(is.null(reciprocal) && is_source_bound_revision(revision_id))
     stop('Missing original-annex reciprocal scope in normalized state')
   decisions <- reciprocal_scope_decisions(reciprocal,products$hts10)
   source(here::here('src/section301_labor.R'))
@@ -1331,7 +1332,7 @@ emit_normalized_revision <- function(
   inventory_fragments <- c(inventory_fragments,emit_s338_rules(revision_id,executable_products,output_dir))
 
   candidates <- denorm_state$heading_candidates %||% list()
-  if(grepl('^202[56]_',revision_id)) {
+  if(is_source_bound_revision(revision_id)) {
     source(here::here('src/section232_autos.R'))
     automobiles <- compile_s232_autos_fragment(revision_id,executable_products,countries)
     write_rule_fragment(automobiles,'section232_automobile_rules.json')
@@ -1381,7 +1382,7 @@ emit_normalized_revision <- function(
       }
     }
   }
-  if(grepl('^2026_',revision_id)) {
+  if(is_source_bound_revision(revision_id) && parse_revision_id(revision_id)$year>=2026L) {
     source(here::here('src/section232_semiconductors.R'))
     semiconductors <- compile_s232_semiconductors_fragment(revision_id,executable_products)
     write_rule_fragment(semiconductors,'section232_semiconductors_rules.json')
@@ -1455,7 +1456,7 @@ emit_normalized_revision <- function(
     write_rule_fragment(fragment,'section301_rules.json')
   }
 
-  if(grepl('^202[56]_',revision_id)) {
+  if(is_source_bound_revision(revision_id)) {
     source(here::here('src/chapter99_inventory.R'))
     emit_chapter99_inventory(revision_id,file.path(output_dir,revision_id),inventory_fragments)
   }
@@ -1466,7 +1467,7 @@ emit_normalized_revision <- function(
   emit_product_metal_content_rev(products, deriv_matched, pp, output_dir)
 
   shipment <- NULL
-  if(grepl('^202[56]_',revision_id)) {
+  if(is_source_bound_revision(revision_id)) {
     # Report progress and resident size through the shipment block. Everything
     # from here to the bundle write used to emit nothing at all, so a run that
     # stalled or was killed left no indication of which step it was in -- the

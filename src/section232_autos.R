@@ -1,7 +1,8 @@
 # Original-annex automobile/parts rules. Never consume a modeled sector rate,
 # Canada/Mexico utilization share, assembly credit or inferred reporting suffix.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 compile_s232_autos_fragment <- function(revision_id,products,countries=NULL,root=here::here(),native_interactions=TRUE) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id))stop('Identified automobile source revision required')
+  if(!is_source_bound_revision(revision_id))stop('Identified automobile source revision required')
   pdf <- file.path(root,'data/us_notes',paste0('chapter99_',revision_id,'.pdf'))
   hts <- file.path(root,'data/hts_archives',paste0('hts_',revision_id,'.json'))
   if(!file.exists(pdf)||!file.exists(hts))stop('Missing revision-bound automobile source')

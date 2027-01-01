@@ -1,0 +1,50 @@
+[
+  {
+    "file": "data/hts_archives/hts_2027_basic.json",
+    "url": "https://www.usitc.gov/sites/default/files/tata/hts/hts_2027_basic_edition_json.json",
+    "retrieved": "2026-12-31",
+    "sha256": "2d61f216cbf079121d5bbdf6aab8dbb36784be8c01e4e13d92218bd53f4e9d23"
+  },
+  {
+    "file": "data/hts_archives_csv/hts_2027_basic.csv",
+    "url": "https://www.usitc.gov/sites/default/files/tata/hts/hts_2027_basic_edition_csv.csv",
+    "retrieved": "2026-12-31",
+    "sha256": "f0fcba0d7e3490418bb2b8c294393b1470023dfe2778bd99c82a13158b8ed7d3"
+  },
+  {
+    "file": "data/us_notes/chapter99_2027_basic.pdf",
+    "url": "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=Chapter+99",
+    "retrieved": "2026-12-31",
+    "sha256": "1a6a6defd815a8240ce780e350cf3e0734c37d5841710d16e1548e297cd9ffbe"
+  },
+  {
+    "file": "data/cache/general_notes/GN3_2027HTSBasic.pdf",
+    "url": "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=General+Note+3",
+    "retrieved": "2026-12-31",
+    "sha256": "e7c8a0577dbf8331cbb7df6098c362bea7839f37a567ebdd0ca8d03b688da3bc"
+  },
+  {
+    "file": "data/cache/general_notes/GN4_2027HTSBasic.pdf",
+    "url": "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=General+Note+4",
+    "retrieved": "2026-12-31",
+    "sha256": "48fc512b240d0507fea5c10b76392c4a641f4517cd65542d5d014c28f7c47a53"
+  },
+  {
+    "file": "data/cache/general_notes/GN7_2027HTSBasic.pdf",
+    "url": "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=General+Note+7",
+    "retrieved": "2026-12-31",
+    "sha256": "9a30538586723c400e88719102a79431871886d9daf52a30248b2e16f8e94926"
+  },
+  {
+    "file": "data/cache/general_notes/GN16_2027HTSBasic.pdf",
+    "url": "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=General+Note+16",
+    "retrieved": "2026-12-31",
+    "sha256": "dbf1332cafbb2fc8762f26fc0ed052786809d20cc95754b30160d92e04c6bc97"
+  },
+  {
+    "file": "docs/audits/2026-12-31-2027-basic/change_record_2027_basic.pdf",
+    "url": "https://hts.usitc.gov/reststop/file?release=2027HTSBasic&filename=Change+Record",
+    "retrieved": "2026-12-31",
+    "sha256": "f2402b7bf48bd205b22883d2adeddd252a3a0907f5c10be70d42ef3cf96b77c0"
+  }
+]

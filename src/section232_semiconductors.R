@@ -1,8 +1,9 @@
 # Note 39's original-annex chronology, independent of modeled sector shares.
 # Every historical period is emitted so amendments between HTS releases retain
 # their actual entry instant. Authority completeness remains a separate review.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 compile_s232_semiconductors_fragment <- function(revision_id,products,root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id)) stop('Identified 2025/2026 revision required')
+  if(!is_source_bound_revision(revision_id)) stop('Identified (2025 or later) revision required')
   pdf <- file.path(root,'data/us_notes',paste0('chapter99_',revision_id,'.pdf'))
   hts <- file.path(root,'data/hts_archives',paste0('hts_',revision_id,'.json'))
   if(!file.exists(pdf)||!file.exists(hts)) stop('Missing revision-bound semiconductor source')

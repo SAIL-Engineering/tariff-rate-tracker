@@ -1,0 +1,13 @@
+{
+  "document": "proclamation-2026-12-21-anthracite-coal",
+  "signed": "2026-12-21",
+  "url": "https://www.whitehouse.gov/presidential-actions/2026/12/adjusting-imports-of-anthracite-coal-into-the-united-states/",
+  "retrieved": "2026-12-31",
+  "federal_register_document": null,
+  "note": "White House text; not yet in the Federal Register when retrieved.",
+  "files": {
+    "proclamation.txt": "0b9142674daa5897b1808dcf205a38aaf3fe99ca1f777e77b1134da957a0a189",
+    "annex.txt": "381926b962cb5555e4d1f225be717d070969976f597f77c4637d4f4c9aa31875"
+  },
+  "annex_pdf_sha256": "731774a05cc4c86bfc5df8d7c3070fd2c1835298897417edf820b4eaa91151a6"
+}

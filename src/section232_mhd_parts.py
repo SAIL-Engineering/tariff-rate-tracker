@@ -13,6 +13,7 @@ from functools import lru_cache
 from build_contract import audit_until
 import json
 from pathlib import Path
+from revision_ids import is_source_bound_revision
 import re
 import subprocess
 
@@ -192,7 +193,7 @@ def assert_native_presence(revision,clauses,h):
 
 
 def extract(revision):
-    if not re.fullmatch(r'202[56]_(?:basic|rev_\d+)',revision):raise ValueError('Identified MHD revision required')
+    if not is_source_bound_revision(revision):raise ValueError('Identified MHD revision required')
     pdf=ROOT/f'data/us_notes/chapter99_{revision}.pdf';hts=ROOT/f'data/hts_archives/hts_{revision}.json'
     raw=subprocess.check_output(['pdftotext','-layout',str(pdf),'-'],text=True);verify_revision_header(raw,revision)
     rows=json.loads(hts.read_bytes());hs=[{k:r.get(k,'') for k in ('htsno','description','general','special','other')}

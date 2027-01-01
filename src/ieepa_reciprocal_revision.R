@@ -1,7 +1,8 @@
 # EO 14257 Annex II is a source-derived product decision, not a model list.
 # Original effective instants survive even when an HTS snapshot lags the law.
+if(!exists('is_source_bound_revision',mode='function')) source(here::here('src/revision_ids.R'))
 load_reciprocal_scope <- function(revision_id, root=here::here()) {
-  if(!grepl('^202[56]_(basic|rev_[0-9]+)$',revision_id)) stop('Identified reciprocal source revision required')
+  if(!is_source_bound_revision(revision_id)) stop('Identified reciprocal source revision required')
   pdf <- file.path(root,'data/us_notes',paste0('chapter99_',revision_id,'.pdf'))
   hts <- file.path(root,'data/hts_archives',paste0('hts_',revision_id,'.json'))
   script <- file.path(root,'src/ieepa_reciprocal_sources.py')

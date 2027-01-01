@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+from revision_ids import is_source_bound_revision
 import re
 
 COLUMNS={'general':'general', 'column2':'other', 'special':'special'}
@@ -107,7 +108,7 @@ def extract_rows(rows):
 
 
 def extract(path: Path,revision: str):
-    if not re.fullmatch(r'202[56]_(?:basic|rev_\d+)',revision):
+    if not is_source_bound_revision(revision):
         raise ValueError('Identified 2025/2026 revision required')
     if path.name!='hts_'+revision+'.json':
         raise ValueError('Base source filename does not match requested revision')

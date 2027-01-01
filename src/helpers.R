@@ -2118,7 +2118,9 @@ S232_HEADING_PROGRAM_ACTION <- c(
   mhd_parts          = 'rate_232_other',
   buses              = 'rate_232_other',
   semiconductors     = 'rate_232_other',
-  polysilicon        = 'rate_232_other'
+  polysilicon        = 'rate_232_other',
+  refined_copper     = 'rate_232_other',
+  anthracite_coal    = 'rate_232_other'
 )
 
 
@@ -2859,6 +2861,8 @@ attach_duty_provenance <- function(rates, country_ieepa = NULL,
     !is.na(c232) & grepl('^9903\\.74', c232) ~ 's232_mhd',
     !is.na(c232) & grepl('^9903\\.76', c232) ~ 's232_wood',
     !is.na(c232) & grepl('^9903\\.45', c232) ~ 's232_polysilicon',
+    c232 %in% '9903.82.27' ~ 's232_refined_copper',
+    !is.na(c232) & grepl('^9903\\.82\\.6[5-7]$', c232) ~ 's232_anthracite_coal',
     deriv == 'steel' ~ 's232_steel_derivative',
     deriv == 'aluminum' ~ 's232_aluminum_derivative',
     TRUE ~ 'other_ch99'
