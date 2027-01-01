@@ -1,5 +1,8 @@
 # Offline unit tests for the hts_automation pipeline. No secrets, no network:
-# everything runs against fixture slices committed under tests/python/fixtures.
+# they run on the fixture slices committed under tests/python/fixtures. The tests
+# that read a whole official PDF or export are skipped here, each naming its file:
+# those files are not stored in the repository, so run the suite on a computer
+# that holds them before a push.
 name: python-tests
 
 on:
@@ -23,8 +26,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The note parsers read PDFs through pdftotext.
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: pip install -r scripts/hts_automation/requirements.txt -r requirements-dev.txt
-      - run: python -m pytest tests/python -q
+      - run: python -m pytest tests/python -q -rs
       # The *.sh gitignore rule is broad and silently untracks new entrypoints
       # unless re-included; fail loudly if any pipeline script is ignored.
       - name: no ignored shell scripts under scripts/

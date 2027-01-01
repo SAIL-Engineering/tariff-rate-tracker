@@ -3,6 +3,8 @@
 Everything here runs the real builder functions in-process on small fixture
 slices cut from actual revision files — no network, no secrets.
 """
+import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +13,36 @@ import pytest
 import build_hts_corpus as bhc
 
 FIXTURES = Path(__file__).parent / "fixtures"
-AUTOMATION = Path(__file__).parents[2] / "scripts" / "hts_automation"
+ROOT = Path(__file__).resolve().parents[2]
+AUTOMATION = ROOT / "scripts" / "hts_automation"
+
+
+def file_git_does_not_store(error):
+    """The file under data/ that `error` says is missing, when .gitignore keeps it out of the repository: the official
+    PDFs and exports (about 3 GB) and the notes built from them. None for any other error."""
+    while error is not None:
+        named = [error.filename] if isinstance(error, FileNotFoundError) else \
+            error.cmd if isinstance(error, subprocess.CalledProcessError) and isinstance(error.cmd, list) else []
+        for name in named:
+            path = ROOT / str(name)
+            if ROOT / "data" in path.parents and not path.exists() and subprocess.run(
+                    ["git", "check-ignore", "-q", str(path)], cwd=ROOT).returncode == 0:
+                return path.relative_to(ROOT).as_posix()
+        error = error.__cause__ or error.__context__
+    return None
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """On GitHub a test of a file git does not store is skipped, naming the file. On a computer that holds the files a
+    missing one is still an error, so run the whole suite there before a push."""
+    report = (yield).get_result()
+    if call.excinfo is None or not report.failed or os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    missing = file_git_does_not_store(call.excinfo.value)
+    if missing:
+        report.outcome = "skipped"
+        report.longrepr = (str(item.path), 0, f"Skipped: {missing} is not stored in the repository")
 
 
 @pytest.fixture(autouse=True)

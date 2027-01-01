@@ -114,8 +114,8 @@ US_FIELDS = set(__import__("notes_contract").PINECONE_FIELDS)
 
 def records(cc):
     out = {}
-    for path in sorted(notes_path(cc, "x").parent.glob("*.notes.*.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
+    for family in families(spec(cc)):
+        for line in notes_path(cc, f"{family}.jsonl").read_text(encoding="utf-8").splitlines():
             r = json.loads(line)
             out[r["cite_id"]] = r
     return out
